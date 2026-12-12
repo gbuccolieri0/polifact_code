@@ -5,8 +5,8 @@ import {
   Check,
   ChevronLeft,
   ChevronRight,
-  Link2,
   Lock,
+  MessageCircle,
   Play,
 } from 'lucide-react';
 import {
@@ -35,7 +35,6 @@ export const VerifyHomePage: React.FC = () => {
     activeHomeTopic,
     setActiveHomeTopic,
     openVerification,
-    showToast,
   } = useApp();
 
   const feedItems = Object.values(VERIFICATIONS);
@@ -45,38 +44,45 @@ export const VerifyHomePage: React.FC = () => {
     : [];
   const selectedTopic = activeHomeTopic !== 'tutti' ? allTopics[activeHomeTopic] : null;
 
-  const handlePasteSample = () => {
+  const handleTrySampleReel = () => {
     setSearchInput('https://instagram.com/reel/Cx92kL8pQ1a');
-    showToast('Link Reel inserito: premi Analizza');
+    submitUniversalInput('https://instagram.com/reel/Cx92kL8pQ1a');
+  };
+
+  const handleTrySampleQuestion = () => {
+    const q = 'Cosa è successo nell’anno di Conte?';
+    setSearchInput(q);
+    submitUniversalInput(q);
   };
 
   return (
     <div className="animate-view px-4 pt-4 pb-6">
-      <header className="flex items-center justify-between mb-4">
-        <div className="flex items-center gap-2">
-          <div className="w-8 h-8 rounded-lg bg-slateInst text-white flex items-center justify-center font-serif font-bold text-lg shadow-sm">
-            P
+      {/* Header essenziale */}
+      <header className="flex items-center justify-between mb-6">
+        <div className="flex items-center gap-2.5">
+          <div className="w-9 h-9 rounded-xl border border-hairline bg-[#FAF9F6] shadow-2xs overflow-hidden flex items-center justify-center shrink-0">
+            <img
+              src="/192/PF_white.png"
+              alt="PoliFact logo"
+              className="w-full h-full object-cover scale-[1.35]"
+            />
           </div>
-          <div>
-            <h1 className="font-serif text-[21px] font-bold leading-none tracking-tight text-ink">
-              PoliFact
-            </h1>
-            <p className="text-[10px] uppercase tracking-wider text-muted font-medium mt-0.5">
-              Capire la politica, senza gergo
-            </p>
-          </div>
+          <span className="font-serif text-[21px] font-bold leading-none tracking-tight text-ink">
+            PoliFact
+          </span>
         </div>
         <ProfileAvatarButton />
       </header>
 
-      {/* Composer Unico */}
-      <section className="bg-white rounded-2xl border border-hairline p-4 shadow-[0_3px_14px_rgba(17,24,39,0.05)] mb-4">
-        <h2 className="font-serif text-[17.5px] font-semibold text-ink leading-snug mb-1">
-          Verifica un video o fai una domanda
-        </h2>
-        <p className="text-[12px] text-muted mb-3">
-          Incolla il link di un Reel o scrivi cosa vuoi verificare: parti subito dall’
-          <strong>essenziale</strong> e con un tocco esplori tutti i numeri.
+      {/* PUNTO 1 — Hero immediato + Barra unica pulita + 2 esempi pronti */}
+      <section className="mb-6">
+        <h1 className="font-serif text-[25px] font-bold text-ink leading-[1.18] tracking-tight mb-2">
+          Hai visto un video politico?
+          <br />
+          <span className="text-slateInst">Scopri se è vero.</span>
+        </h1>
+        <p className="text-[12.5px] text-muted mb-4">
+          Dati ufficiali (ISTAT, MEF, leggi) spiegati in 30 secondi.
         </p>
 
         <form
@@ -85,39 +91,43 @@ export const VerifyHomePage: React.FC = () => {
             submitUniversalInput();
           }}
         >
-          <div className="bg-paper border border-hairline focus-within:border-slateInst focus-within:bg-white rounded-xl p-2.5 transition">
-            <textarea
-              rows={2}
+          <div className="flex items-center gap-2 bg-white border border-hairline focus-within:border-slateInst rounded-2xl p-2 pl-3.5 shadow-[0_3px_14px_rgba(17,24,39,0.06)] transition">
+            <input
+              type="text"
               value={searchInput}
               onChange={(e) => setSearchInput(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' && !e.shiftKey) {
-                  e.preventDefault();
-                  submitUniversalInput();
-                }
-              }}
-              placeholder="Es. incolla un URL Reel oppure chiedi «Cosa è successo nell’anno di Conte?»"
-              className="w-full bg-transparent text-[13px] text-ink placeholder:text-muted/70 focus:outline-none resize-none leading-relaxed"
+              placeholder="Incolla link Reel o fai una domanda..."
+              className="w-full bg-transparent text-[13.5px] text-ink placeholder:text-muted/70 focus:outline-none py-1.5"
             />
-            <div className="flex items-center justify-between pt-2 mt-1 border-t border-hairline/70">
-              <button
-                type="button"
-                onClick={handlePasteSample}
-                className="inline-flex items-center gap-1 text-[11px] font-medium text-muted hover:text-slateInst px-2 py-1 rounded-lg hover:bg-white transition"
-              >
-                <Link2 className="w-3.5 h-3.5" />
-                Incolla URL
-              </button>
-              <button
-                type="submit"
-                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-slateInst text-white text-[12px] font-semibold hover:bg-slateInst/90 transition"
-              >
-                Analizza
-                <ArrowRight className="w-3.5 h-3.5" />
-              </button>
-            </div>
+            <button
+              type="submit"
+              className="shrink-0 inline-flex items-center gap-1 px-4 py-2.5 rounded-xl bg-slateInst text-white text-[12.5px] font-semibold hover:bg-slateInst/90 transition"
+            >
+              Verifica
+              <ArrowRight className="w-3.5 h-3.5" />
+            </button>
           </div>
         </form>
+
+        {/* 2 esempi cliccabili per capire l'app in 1 tap */}
+        <div className="mt-3 flex flex-wrap gap-2">
+          <button
+            type="button"
+            onClick={handleTrySampleReel}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white border border-hairline hover:border-slateInst/40 text-[11.5px] font-medium text-slateInst shadow-2xs transition"
+          >
+            <Play className="w-3 h-3 fill-slateInst text-slateInst" />
+            Prova su un Reel vero
+          </button>
+          <button
+            type="button"
+            onClick={handleTrySampleQuestion}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white border border-hairline hover:border-tealInst/40 text-[11.5px] font-medium text-tealInst shadow-2xs transition"
+          >
+            <MessageCircle className="w-3 h-3" />
+            Cos’ha fatto il governo Conte?
+          </button>
+        </div>
 
         {limitWarningVisible && (
           <div className="animate-view mt-3 rounded-xl bg-[#FEF3C7]/70 border border-amber-300/80 p-3">
@@ -160,8 +170,30 @@ export const VerifyHomePage: React.FC = () => {
         )}
       </section>
 
-      {/* Sezioni Tematiche Personalizzate */}
-      <section className="mb-5">
+      {/* PUNTO 4 — Come funziona in 3 micro-step */}
+      <section className="mb-6">
+        <div className="grid grid-cols-3 gap-2">
+          {[
+            { n: '1', title: 'Incolla o chiedi', sub: 'Un Reel o un dubbio' },
+            { n: '2', title: 'Controlliamo', sub: 'ISTAT, MEF e leggi' },
+            { n: '3', title: 'Capisci subito', sub: 'Sintesi in 30 sec' },
+          ].map((st) => (
+            <div
+              key={st.n}
+              className="bg-white/75 rounded-xl border border-hairline/80 p-2.5 text-center"
+            >
+              <span className="inline-flex items-center justify-center w-5 h-5 rounded-full bg-paper border border-hairline font-mono text-[10px] font-bold text-slateInst mb-1">
+                {st.n}
+              </span>
+              <p className="text-[11px] font-semibold text-ink leading-tight">{st.title}</p>
+              <p className="text-[10px] text-muted leading-tight mt-0.5">{st.sub}</p>
+            </div>
+          ))}
+        </div>
+      </section>
+
+      {/* Sezioni Tematiche Personalizzate (mantenute con lucchetti come richiesto) */}
+      <section className="mb-6">
         <div className="flex items-center justify-between mb-2">
           <div className="flex items-center gap-1.5">
             <span className="text-[11px] font-semibold uppercase tracking-wider text-muted">
@@ -273,68 +305,42 @@ export const VerifyHomePage: React.FC = () => {
         )}
       </section>
 
-      {/* Feed "Più verificati oggi" */}
+      {/* PUNTO 3 — Feed "Più verificati oggi" ultra-pulito (3 elementi per card) */}
       <section>
         <div className="flex items-baseline justify-between mb-3">
           <h2 className="font-serif text-[18px] font-semibold text-ink">Più verificati oggi</h2>
-          <span className="text-[11px] text-muted">Sintesi verificate</span>
+          <span className="text-[11px] text-muted">Tocca per leggere</span>
         </div>
-        <div className="space-y-3">
-          {feedItems.map((item) => (
-            <article
-              key={item.id}
-              onClick={() => openVerification(item.id, false)}
-              className="bg-white rounded-2xl border border-hairline p-3 hover:border-slateInst/40 active:scale-[0.99] transition cursor-pointer"
-            >
-              <div className="flex gap-3">
-                <div className="w-[78px] h-[88px] rounded-xl bg-gradient-to-br from-[#1E3A5F] to-[#2B4C74] text-white p-2 flex flex-col justify-between shrink-0">
-                  <span className="text-[9px] font-semibold bg-white/15 px-1.5 py-0.5 rounded self-start">
-                    {item.platform.split(' ')[0]}
-                  </span>
-                  <div className="self-center w-7 h-7 rounded-full bg-white/20 flex items-center justify-center">
-                    <Play className="w-3.5 h-3.5 text-white fill-white ml-0.5" />
-                  </div>
-                  <span className="text-[9.5px] font-mono text-white/90 text-right">
-                    {item.duration}
-                  </span>
-                </div>
-                <div className="flex-1 min-w-0 flex flex-col justify-between">
-                  <div>
-                    <div className="flex items-center justify-between gap-2 mb-0.5">
-                      <span className="text-[11px] font-semibold text-slateInst truncate">
-                        {item.politicianName}
-                      </span>
-                      <span className="text-[10px] text-muted shrink-0">
-                        {item.claims.length} frasi
-                      </span>
-                    </div>
-                    <h3 className="font-serif text-[14.5px] font-semibold text-ink leading-snug line-clamp-2">
-                      {item.title}
-                    </h3>
-                  </div>
-                  <div className="mt-2">
-                    <div className="flex flex-wrap gap-1 mb-1.5">
-                      {item.claims.map((c) => {
-                        const vm = VERDICT_META[c.verdict];
-                        return (
-                          <span
-                            key={c.index}
-                            className={`inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-medium ${vm.cls}`}
-                          >
-                            {vm.label.split(' / ')[0]}
-                          </span>
-                        );
-                      })}
-                    </div>
-                    <div className="flex items-center justify-between text-[10px] text-muted">
-                      <span>{item.date}</span>
-                      <span className="font-medium text-tealInst">Leggi in sintesi →</span>
-                    </div>
+        <div className="space-y-2.5">
+          {feedItems.map((item) => {
+            const vm = VERDICT_META[item.headlineVerdict];
+            return (
+              <article
+                key={item.id}
+                onClick={() => openVerification(item.id, false)}
+                className="bg-white rounded-2xl border border-hairline px-4 py-3.5 flex items-center justify-between gap-3 hover:border-slateInst/40 active:scale-[0.99] transition cursor-pointer"
+              >
+                <div className="min-w-0">
+                  <p className="text-[11.5px] font-semibold text-slateInst mb-0.5">
+                    {item.politicianName}
+                  </p>
+                  <h3 className="font-serif text-[15.5px] font-semibold text-ink leading-snug mb-2">
+                    {item.headlineQuestion}
+                  </h3>
+                  <div className="flex items-center gap-2">
+                    <span
+                      className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10.5px] font-semibold ${vm.cls}`}
+                    >
+                      <span className="w-1.5 h-1.5 rounded-full" style={{ background: vm.dot }} />
+                      {vm.label}
+                    </span>
+                    <span className="text-[10.5px] text-muted">{item.claims.length} frasi</span>
                   </div>
                 </div>
-              </div>
-            </article>
-          ))}
+                <ChevronRight className="w-4 h-4 text-muted shrink-0" />
+              </article>
+            );
+          })}
         </div>
       </section>
     </div>

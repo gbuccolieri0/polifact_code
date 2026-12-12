@@ -9,14 +9,14 @@ export const ProfileAvatarButton: React.FC = () => {
       type="button"
       onClick={openProfilePage}
       aria-label="Apri Profilo e Opzioni"
-      className={`relative w-9 h-9 rounded-full bg-white border ${
-        isPaidPlan ? 'border-tealInst' : 'border-hairline'
-      } flex items-center justify-center font-serif font-bold text-[13px] text-slateInst shadow-xs hover:border-slateInst transition shrink-0`}
+      className="relative w-9 h-9 rounded-full bg-white border-2 border-slateInst flex items-center justify-center font-serif font-bold text-[13px] text-slateInst shadow-xs hover:bg-slateInst/5 transition shrink-0"
     >
       {userInitials}
-      {isPaidPlan && (
-        <span className="absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded-full bg-tealInst border-2 border-paper" />
-      )}
+      <span
+        className={`absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded-full border-2 border-paper ${
+          isPaidPlan ? 'bg-tealInst' : 'bg-slateInst'
+        }`}
+      />
     </button>
   );
 };

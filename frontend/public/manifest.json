@@ -1,0 +1,21 @@
+{
+  "name": "PoliFact",
+  "short_name": "PoliFact",
+  "description": "Verifica civica basata su fonti ufficiali",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#FAF9F6",
+  "theme_color": "#1E3A5F",
+  "icons": [
+    {
+      "src": "/192/PF_blue.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    },
+    {
+      "src": "/512/PF_blue.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    }
+  ]
+}

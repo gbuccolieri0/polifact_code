@@ -1,0 +1,32 @@
+from functools import lru_cache
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
+
+    google_cloud_project: str = "polifact"
+    google_cloud_location: str = "europe-west1"
+    google_genai_use_vertexai: bool = True
+
+    cors_origins: str = "http://localhost:5173,https://polifact.web.app,https://polifact.firebaseapp.com"
+    free_daily_limit: int = 2
+    dev_allow_anonymous: bool = True
+
+    stripe_secret_key: str = ""
+    stripe_webhook_secret: str = ""
+    stripe_price_cittadino: str = ""
+    stripe_price_pro: str = ""
+    stripe_price_pack_5: str = ""
+    stripe_price_pack_10: str = ""
+    stripe_price_pack_20: str = ""
+    frontend_url: str = "https://polifact.web.app"
+
+    @property
+    def cors_origin_list(self) -> list[str]:
+        return [o.strip() for o in self.cors_origins.split(",") if o.strip()]
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()

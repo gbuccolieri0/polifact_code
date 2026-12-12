@@ -64,6 +64,8 @@ export interface Claim {
 export interface VerificationItem {
   id: string;
   title: string;
+  headlineQuestion: string;
+  headlineVerdict: VerdictType;
   platform: string;
   duration: string;
   date: string;

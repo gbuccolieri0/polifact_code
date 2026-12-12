@@ -111,7 +111,16 @@ export const ModalsRoot: React.FC = () => {
           <div className="mx-auto w-[258px] aspect-[9/16] bg-[#FAF9F6] rounded-2xl border-2 border-slateInst/20 shadow-lg p-4 flex flex-col justify-between relative overflow-hidden">
             <div className="absolute top-0 left-0 right-0 h-1.5 bg-slateInst" />
             <div className="flex items-center justify-between pt-1">
-              <span className="font-serif font-bold text-[14px] text-ink">PoliFact</span>
+              <div className="flex items-center gap-1.5">
+                <div className="w-5 h-5 rounded-md border border-hairline overflow-hidden flex items-center justify-center bg-[#FAF9F6]">
+                  <img
+                    src="/192/PF_white.png"
+                    alt="PF"
+                    className="w-full h-full object-cover scale-[1.35]"
+                  />
+                </div>
+                <span className="font-serif font-bold text-[14px] text-ink">PoliFact</span>
+              </div>
               <span className="text-[9px] font-mono text-muted">{item.date}</span>
             </div>
             <div className="my-auto py-2">

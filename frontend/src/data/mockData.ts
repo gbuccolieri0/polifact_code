@@ -210,6 +210,8 @@ export const VERIFICATIONS: Record<string, VerificationItem> = {
   'reel-lavoro-bilancio': {
     id: 'reel-lavoro-bilancio',
     title: 'Occupazione, Superbonus e taglio tasse in 58 secondi',
+    headlineQuestion: '«Le tasse sotto i 35.000€ sono state azzerate?»',
+    headlineVerdict: 'smentito',
     platform: 'Instagram Reel',
     duration: '00:58',
     date: '14 Nov 2024',
@@ -308,6 +310,8 @@ export const VERIFICATIONS: Record<string, VerificationItem> = {
   'reel-conte-sanita': {
     id: 'reel-conte-sanita',
     title: 'Spesa sanitaria, PIL 2021 e fondi PNRR',
+    headlineQuestion: '«La spesa sanitaria è scesa sotto la media UE?»',
+    headlineVerdict: 'confermato',
     platform: 'TikTok',
     duration: '01:04',
     date: '11 Nov 2024',
@@ -377,6 +381,8 @@ export const VERIFICATIONS: Record<string, VerificationItem> = {
   'reel-schlein-salari': {
     id: 'reel-schlein-salari',
     title: 'Salari reali in Italia negli ultimi 30 anni',
+    headlineQuestion: '«I salari italiani sono calati rispetto al 1990?»',
+    headlineVerdict: 'confermato',
     platform: 'YouTube Shorts',
     duration: '00:46',
     date: '09 Nov 2024',
