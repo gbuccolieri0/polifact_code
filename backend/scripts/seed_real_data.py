@@ -332,7 +332,33 @@ def main() -> None:
     db = get_db()
     for gov in governments:
         db.collection("governments").document(gov["id"]).set(gov, merge=True)
-    print(f"\n✓ Salvati {len(governments)} governi con dati ufficiali Eurostat su Firestore (progetto 'polifact')!")
+
+    # Popola anche i 9 temi non economici (Immigrazione, Manifestazioni, Sanità, Giustizia, ecc.)
+    topics_seed = [
+        {"id": "immigrazione", "category": "Società & Sicurezza", "name": "Immigrazione", "source": "Ministero dell'Interno • Eurostat", "desc": "Sbarchi, decreti flussi e richieste d'asilo."},
+        {"id": "manifestazioni", "category": "Società & Sicurezza", "name": "Manifestazioni", "source": "Ministero dell'Interno • Normattiva", "desc": "Piazze autorizzate, scioperi e norme ordine pubblico."},
+        {"id": "giustizia", "category": "Società & Sicurezza", "name": "Giustizia & Carceri", "source": "Min. Giustizia • CSM", "desc": "Durata processi civili/penali e sovraffollamento carceri."},
+        {"id": "sanita", "category": "Welfare & Servizi", "name": "Sanità & Liste d'attesa", "source": "MEF • AGENAS • ISTAT", "desc": "Spesa sanitaria su PIL, liste d'attesa e personale SSN."},
+        {"id": "scuola", "category": "Welfare & Servizi", "name": "Scuola & Università", "source": "MIM • MUR • OCSE", "desc": "Investimenti istruzione, abbandono scolastico e docenti."},
+        {"id": "pensioni", "category": "Welfare & Servizi", "name": "Pensioni & Previdenza", "source": "INPS • RGS", "desc": "Età effettiva di uscita, spesa pensionistica e Quota 103."},
+        {"id": "energia", "category": "Economia & Territorio", "name": "Energia & Bollette", "source": "ARERA • Terna • GSE", "desc": "Prezzo luce/gas e quota rinnovabili."},
+        {"id": "casa", "category": "Economia & Territorio", "name": "Casa & Affitti", "source": "ISTAT • Agenzia Entrate", "desc": "Affitti città universitarie, mutui e Salva-Casa."},
+        {"id": "trasporti", "category": "Economia & Territorio", "name": "Trasporti & Infrastrutture", "source": "MIT • ART • ISTAT", "desc": "Alta Velocità, PNRR ferrovie e Ponte sullo Stretto."},
+    ]
+    for topic in topics_seed:
+        db.collection("custom_topics_catalog").document(topic["id"]).set(topic, merge=True)
+
+    # Popola i profili base dei politici principali
+    politicians_seed = [
+        {"id": "meloni", "name": "Giorgia Meloni", "initials": "GM", "role": "Presidente del Consiglio", "party": "Fratelli d'Italia", "area": "Governo"},
+        {"id": "conte", "name": "Giuseppe Conte", "initials": "GC", "role": "Deputato • Presidente M5S", "party": "Movimento 5 Stelle", "area": "Opposizione"},
+        {"id": "schlein", "name": "Elly Schlein", "initials": "ES", "role": "Deputata • Segretaria PD", "party": "Partito Democratico", "area": "Opposizione"},
+        {"id": "salvini", "name": "Matteo Salvini", "initials": "MS", "role": "Vicepresidente Consiglio • Ministro MIT", "party": "Lega", "area": "Governo"},
+    ]
+    for pol in politicians_seed:
+        db.collection("politicians").document(pol["id"]).set(pol, merge=True)
+
+    print(f"\n✓ Salvati su Firestore: {len(governments)} governi Eurostat, {len(topics_seed)} temi civici e {len(politicians_seed)} politici!")
 
 
 if __name__ == "__main__":

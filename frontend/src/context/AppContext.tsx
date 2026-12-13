@@ -1,10 +1,28 @@
-import React, { createContext, useContext, useState } from 'react';
-import { buildQaAnswer, CUSTOM_TOPICS_CATALOG } from '../data/mockData';
+import React, { createContext, useContext, useEffect, useState } from 'react';
+import {
+  buildQaAnswer,
+  CUSTOM_TOPICS_CATALOG,
+  GOVERNMENTS,
+  OPPOSITION_PLANS,
+  POLITICIANS,
+  VERIFICATIONS,
+} from '../data/mockData';
+import {
+  ApiLimitError,
+  askQuestionLive,
+  fetchGovernmentsLive,
+  fetchOppositionPlansLive,
+  fetchTopicsLive,
+  sendFollowUpLive,
+} from '../services/api';
 import type {
   CustomTopic,
   DeepLinkItem,
   FollowUpMessage,
+  Government,
+  OppositionPartyPlan,
   PlanId,
+  PoliticianListItem,
   QaAnswer,
   ReadingMode,
   TabId,
@@ -34,9 +52,12 @@ interface AppContextValue {
   setLimitWarningVisible: (v: boolean) => void;
 
   // Verifica
-  verificaView: 'home' | 'loading' | 'result' | 'qa';
+  verificaView: 'home' | 'loading' | 'result' | 'qa' | 'topic';
   currentVerificationId: string;
   currentQa: QaAnswer | null;
+  currentTopicId: string | null;
+  openTopicDossier: (topicId: string) => void;
+  closeTopicDossier: () => void;
   searchInput: string;
   setSearchInput: (v: string) => void;
   submitUniversalInput: (raw?: string) => void;
@@ -46,6 +67,8 @@ interface AppContextValue {
   // Follow-up chats
   reelFollowUps: Record<string, FollowUpMessage[]>;
   qaFollowUps: FollowUpMessage[];
+  followUpLoading: boolean;
+  pendingFollowUpQuestion: string | null;
   submitFollowUp: (mode: 'reel' | 'qa', contextId: string, question: string) => void;
 
   // Politici
@@ -53,8 +76,15 @@ interface AppContextValue {
   setPoliticiView: (v: 'list' | 'detail') => void;
   currentPoliticianId: string | null;
   openPolitician: (id: string) => void;
+  politicianDirectoryCache: Record<string, PoliticianListItem>;
+  rememberPoliticians: (items: PoliticianListItem[]) => void;
 
-  // Governi
+  // Governi (collegati live al Backend Cloud Run / Firestore)
+  governments: Record<string, Government>;
+  updateGovernment: (gov: Government) => void;
+  oppositionPlans: Record<string, OppositionPartyPlan>;
+  updateOppositionPlan: (plan: OppositionPartyPlan) => void;
+  backendConnected: boolean;
   governiView: 'detail' | 'compare';
   setGoverniView: (v: 'detail' | 'compare') => void;
   selectedGovId: string;
@@ -66,7 +96,9 @@ interface AppContextValue {
   highlightLawId: string | null;
   clearHighlightLawId: () => void;
 
-  // Personalizzazione sezioni
+  // Personalizzazione sezioni & Dossier
+  topicsCatalog: Record<string, CustomTopic>;
+  updateTopicDossier: (topic: CustomTopic) => void;
   customTopics: string[];
   customUserCreatedTopics: Record<string, CustomTopic>;
   activeHomeTopic: string;
@@ -119,16 +151,41 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [extraVideoCredits, setExtraVideoCredits] = useState(0);
   const [limitWarningVisible, setLimitWarningVisible] = useState(false);
 
-  const [verificaView, setVerificaView] = useState<'home' | 'loading' | 'result' | 'qa'>('home');
+  const [verificaView, setVerificaView] = useState<'home' | 'loading' | 'result' | 'qa' | 'topic'>('home');
   const [currentVerificationId, setCurrentVerificationId] = useState('reel-lavoro-bilancio');
   const [currentQa, setCurrentQa] = useState<QaAnswer | null>(null);
+  const [currentTopicId, setCurrentTopicId] = useState<string | null>(null);
   const [searchInput, setSearchInput] = useState('');
 
   const [reelFollowUps, setReelFollowUps] = useState<Record<string, FollowUpMessage[]>>({});
   const [qaFollowUps, setQaFollowUps] = useState<FollowUpMessage[]>([]);
+  const [followUpLoading, setFollowUpLoading] = useState(false);
+  const [pendingFollowUpQuestion, setPendingFollowUpQuestion] = useState<string | null>(null);
 
   const [politiciView, setPoliticiView] = useState<'list' | 'detail'>('list');
   const [currentPoliticianId, setCurrentPoliticianId] = useState<string | null>(null);
+  const [politicianDirectoryCache, setPoliticianDirectoryCache] = useState<
+    Record<string, PoliticianListItem>
+  >(() => {
+    const initial: Record<string, PoliticianListItem> = {};
+    for (const p of Object.values(POLITICIANS)) {
+      initial[p.id] = {
+        id: p.id,
+        name: p.name,
+        initials: p.initials,
+        role: p.role,
+        party: p.party,
+        area: p.area,
+        verificationsCount: p.verificationsCount,
+      };
+    }
+    return initial;
+  });
+
+  const [governments, setGovernments] = useState<Record<string, Government>>(GOVERNMENTS);
+  const [oppositionPlans, setOppositionPlans] =
+    useState<Record<string, OppositionPartyPlan>>(OPPOSITION_PLANS);
+  const [backendConnected, setBackendConnected] = useState(false);
 
   const [governiView, setGoverniView] = useState<'detail' | 'compare'>('detail');
   const [selectedGovId, setSelectedGovId] = useState('meloni');
@@ -136,6 +193,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [compareGovB, setCompareGovB] = useState('meloni');
   const [highlightLawId, setHighlightLawId] = useState<string | null>(null);
 
+  const [topicsCatalog, setTopicsCatalog] =
+    useState<Record<string, CustomTopic>>(CUSTOM_TOPICS_CATALOG);
   const [customTopics, setCustomTopics] = useState<string[]>(['immigrazione', 'manifestazioni']);
   const [customUserCreatedTopics, setCustomUserCreatedTopics] = useState<Record<string, CustomTopic>>({});
   const [activeHomeTopic, setActiveHomeTopic] = useState('tutti');
@@ -154,6 +213,38 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const isSimple = readingMode === 'simple';
   const isPaidPlan = user.plan === 'cittadino' || user.plan === 'pro';
   const isProPlan = user.plan === 'pro';
+
+  useEffect(() => {
+    let active = true;
+    fetchGovernmentsLive()
+      .then((liveGovs) => {
+        if (!active) return;
+        setGovernments(liveGovs);
+        setBackendConnected(true);
+      })
+      .catch(() => {
+        // Fallback silenzioso ai dati locali se il backend è offline
+      });
+    fetchTopicsLive()
+      .then((liveTopics) => {
+        if (!active) return;
+        setTopicsCatalog((prev) => ({ ...prev, ...liveTopics }));
+      })
+      .catch(() => {
+        // Fallback silenzioso ai dossier locali
+      });
+    fetchOppositionPlansLive()
+      .then((livePlans) => {
+        if (!active) return;
+        setOppositionPlans((prev) => ({ ...prev, ...livePlans }));
+      })
+      .catch(() => {
+        // Fallback silenzioso ai piani locali
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const parts = (user.name || 'U').trim().split(/\s+/);
   const userInitials = ((parts[0]?.[0] || '') + (parts[1]?.[0] || '')).toUpperCase() || 'U';
@@ -223,10 +314,28 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (isUrl) {
       openVerification('reel-lavoro-bilancio', true);
     } else {
-      setCurrentQa(buildQaAnswer(val));
       setQaFollowUps([]);
       setActiveTab('verifica');
+      setCurrentQa({
+        question: val,
+        badge: 'Verifica in corso su fonti ufficiali…',
+        points: ['Sto consultando i dati ufficiali Eurostat e ISTAT per prepararti la risposta...'],
+        deepLinks: [],
+      });
       setVerificaView('qa');
+
+      askQuestionLive(val)
+        .then((liveAnswer) => {
+          setCurrentQa(liveAnswer);
+        })
+        .catch((err) => {
+          if (err instanceof ApiLimitError) {
+            setVerificaView('home');
+            setLimitWarningVisible(true);
+            return;
+          }
+          setCurrentQa(buildQaAnswer(val));
+        });
     }
   };
 
@@ -251,37 +360,77 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const submitFollowUp = (mode: 'reel' | 'qa', contextId: string, question: string) => {
-    const low = question.toLowerCase();
-    let reply: Omit<FollowUpMessage, 'q'>;
-    if (low.includes('esempio') || low.includes('pratico') || low.includes('semplice')) {
-      reply = {
-        a: 'Ecco un esempio concreto: immagina il bilancio dello Stato come quello di una grande famiglia. Le tasse sono le entrate mensili, mentre ospedali, scuole e bonus sono le uscite. Qui confrontiamo le parole del politico direttamente con l’estratto conto ufficiale pubblicato da ISTAT e Ministero dell’Economia.',
-        source: 'Sintesi PoliFact • Fonti ISTAT & MEF',
-      };
-    } else if (low.includes('governo') || low.includes('introdotto') || low.includes('cambiato')) {
-      reply = {
-        a: 'Il Superbonus è nato nel 2020 con il Governo Conte II per rilanciare l’edilizia dopo il lockdown, è stato prorogato dal Governo Draghi e poi chiuso dal Governo Meloni perché i costi erano diventati più del triplo rispetto alle previsioni.',
-        source: 'Normattiva • Ragioneria dello Stato',
-      };
-    } else {
-      reply = {
-        a: 'Secondo i dati ufficiali, per valutare una misura conviene guardare due aspetti: quanto cambia concretamente in tasca ai cittadini e come si muove l’Italia rispetto alla media Area Euro nello stesso periodo.',
-        source: 'ISTAT • Eurostat',
-      };
+    const cleanQ = question.trim();
+    if (!cleanQ || followUpLoading) return;
+
+    const existingThread = mode === 'reel' ? reelFollowUps[contextId] || [] : qaFollowUps;
+    const historyPayload = existingThread.slice(-6).map((m) => ({ q: m.q, a: m.a }));
+
+    let pageTopic = '';
+    if (mode === 'qa' && currentQa) {
+      pageTopic = [
+        `Domanda iniziale: ${currentQa.question}`,
+        currentQa.intro ? `Sintesi: ${currentQa.intro}` : '',
+        currentQa.points?.length ? `Punti principali: ${currentQa.points.join(' | ')}` : '',
+      ]
+        .filter(Boolean)
+        .join('\n');
+    } else if (mode === 'reel') {
+      const v = VERIFICATIONS[contextId];
+      if (v) {
+        pageTopic = `Video verificato di ${v.politicianName}: ${v.title}. Affermazioni: ${v.claims
+          .map((c) => `${c.quote} -> ${c.simpleExplanation}`)
+          .join(' | ')}`;
+      }
     }
 
-    const msg: FollowUpMessage = { q: question, ...reply };
-    if (mode === 'reel') {
-      setReelFollowUps((prev) => ({ ...prev, [contextId]: [...(prev[contextId] || []), msg] }));
-    } else {
-      setQaFollowUps((prev) => [...prev, msg]);
-    }
+    const appendMsg = (reply: Omit<FollowUpMessage, 'q'>) => {
+      const msg: FollowUpMessage = { q: cleanQ, ...reply };
+      if (mode === 'reel') {
+        setReelFollowUps((prev) => ({ ...prev, [contextId]: [...(prev[contextId] || []), msg] }));
+      } else {
+        setQaFollowUps((prev) => [...prev, msg]);
+      }
+    };
+
+    setPendingFollowUpQuestion(cleanQ);
+    setFollowUpLoading(true);
+    sendFollowUpLive(mode, contextId, cleanQ, pageTopic, historyPayload)
+      .then((reply) => appendMsg(reply))
+      .catch(() => {
+        const low = cleanQ.toLowerCase();
+        if (low.includes('esempio') || low.includes('pratico') || low.includes('semplice')) {
+          appendMsg({
+            a: 'Ecco un esempio concreto: immagina il bilancio dello Stato come quello di una grande famiglia. Le tasse sono le entrate mensili, mentre ospedali, scuole e bonus sono le uscite. Qui confrontiamo le parole del politico direttamente con l’estratto conto ufficiale pubblicato da ISTAT e Ministero dell’Economia.',
+            source: 'Sintesi PoliFact • Fonti ISTAT & MEF',
+          });
+        } else {
+          appendMsg({
+            a: 'Servizio momentaneamente occupato: riprova tra qualche secondo per ricevere i dati ufficiali su questo approfondimento.',
+            source: 'PoliFact',
+          });
+        }
+      })
+      .finally(() => {
+        setFollowUpLoading(false);
+        setPendingFollowUpQuestion(null);
+      });
   };
 
   const openPolitician = (id: string) => {
     setActiveTab('politici');
     setPoliticiView('detail');
     setCurrentPoliticianId(id);
+  };
+
+  const rememberPoliticians = (items: PoliticianListItem[]) => {
+    setPoliticianDirectoryCache((prev) => {
+      const next = { ...prev };
+      for (const item of items) {
+        if (item.id) next[item.id] = item;
+      }
+      return next;
+    });
   };
 
   const toggleCustomTopic = (id: string) => {
@@ -294,14 +443,42 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     });
   };
 
+  const openTopicDossier = (topicId: string) => {
+    setCurrentTopicId(topicId);
+    setActiveHomeTopic(topicId);
+    setActiveTab('verifica');
+    setVerificaView('topic');
+  };
+
+  const closeTopicDossier = () => {
+    setVerificaView('home');
+  };
+
+  const updateGovernment = (gov: Government) => {
+    setGovernments((prev) => ({ ...prev, [gov.id]: gov }));
+  };
+
+  const updateOppositionPlan = (plan: OppositionPartyPlan) => {
+    setOppositionPlans((prev) => ({ ...prev, [plan.id]: plan }));
+  };
+
+  const updateTopicDossier = (topic: CustomTopic) => {
+    setTopicsCatalog((prev) => ({ ...prev, [topic.id]: topic }));
+    setCustomUserCreatedTopics((prev) =>
+      prev[topic.id] ? { ...prev, [topic.id]: topic } : prev
+    );
+  };
+
   const addProCustomTopic = (topic: CustomTopic) => {
+    setTopicsCatalog((prev) => ({ ...prev, [topic.id]: topic }));
     setCustomUserCreatedTopics((prev) => ({ ...prev, [topic.id]: topic }));
     setCustomTopics((prev) => (prev.includes(topic.id) ? prev : [...prev, topic.id]));
     setActiveHomeTopic(topic.id);
+    setCurrentTopicId(topic.id);
     setActiveTab('verifica');
-    setVerificaView('home');
+    setVerificaView('topic');
     setActiveModal(null);
-    showToast(`Sezione "${topic.name}" creata!`);
+    showToast(`Dossier Pro "${topic.name}" creato!`);
   };
 
   const toggleSaveVerification = (id: string) => {
@@ -379,6 +556,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         verificaView,
         currentVerificationId,
         currentQa,
+        currentTopicId,
+        openTopicDossier,
+        closeTopicDossier,
         searchInput,
         setSearchInput,
         submitUniversalInput,
@@ -386,11 +566,20 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         handleDeepLink,
         reelFollowUps,
         qaFollowUps,
+        followUpLoading,
+        pendingFollowUpQuestion,
         submitFollowUp,
         politiciView,
         setPoliticiView,
         currentPoliticianId,
         openPolitician,
+        politicianDirectoryCache,
+        rememberPoliticians,
+        governments,
+        updateGovernment,
+        oppositionPlans,
+        updateOppositionPlan,
+        backendConnected,
         governiView,
         setGoverniView,
         selectedGovId,
@@ -401,6 +590,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setCompareGovB,
         highlightLawId,
         clearHighlightLawId: () => setHighlightLawId(null),
+        topicsCatalog,
+        updateTopicDossier,
         customTopics,
         customUserCreatedTopics,
         activeHomeTopic,

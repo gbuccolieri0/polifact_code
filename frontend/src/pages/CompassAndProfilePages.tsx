@@ -9,6 +9,7 @@ export const CompassPage: React.FC = () => {
   const {
     savedVerifications,
     followedPoliticians,
+    politicianDirectoryCache,
     openVerification,
     openPolitician,
     setActiveModal,
@@ -17,7 +18,9 @@ export const CompassPage: React.FC = () => {
   } = useApp();
 
   const savedList = savedVerifications.map((id) => VERIFICATIONS[id]).filter(Boolean);
-  const followedList = followedPoliticians.map((id) => POLITICIANS[id]).filter(Boolean);
+  const followedList = followedPoliticians
+    .map((id) => politicianDirectoryCache[id] || POLITICIANS[id])
+    .filter(Boolean);
 
   const upcoming = [
     {

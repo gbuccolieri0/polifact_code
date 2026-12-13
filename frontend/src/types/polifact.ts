@@ -16,6 +16,20 @@ export interface TopicMetric {
   delta: string;
 }
 
+export interface TopicLatestLaw {
+  title: string;
+  year?: string;
+  status?: string;
+  summary: string;
+}
+
+export interface TopicGovAction {
+  govId?: string | null;
+  govName: string;
+  period: string;
+  action: string;
+}
+
 export interface CustomTopic {
   id: string;
   category: string;
@@ -23,8 +37,14 @@ export interface CustomTopic {
   source: string;
   desc: string;
   simpleText: string;
+  trendNote?: string;
   metrics: TopicMetric[];
   highlight: string;
+  latestLaws?: TopicLatestLaw[];
+  governmentsTimeline?: TopicGovAction[];
+  keyQuestions?: string[];
+  relatedVerificationIds?: string[];
+  updatedAt?: string;
 }
 
 export interface TopupPack {
@@ -99,17 +119,69 @@ export interface PoliticianHistoryItem {
   verificationId: string | null;
 }
 
+export interface PartyHistoryEntry {
+  party: string;
+  from?: string;
+  to?: string;
+  isCurrent?: boolean;
+}
+
+export interface InstitutionalRole {
+  role: string;
+  from?: string;
+  to?: string;
+}
+
+export interface ProposedBill {
+  title: string;
+  year?: string;
+  status?: string;
+  summary: string;
+}
+
+export interface PoliticianListItem {
+  id: string;
+  name: string;
+  initials: string;
+  role: string;
+  party: string;
+  area: PoliticianArea | string;
+  chamber?: string;
+  photoUrl?: string | null;
+  changedParty?: boolean;
+  partyCount?: number;
+  verificationsCount: number;
+}
+
+export interface PoliticiansListResponse {
+  total: number;
+  matched: number;
+  items: PoliticianListItem[];
+}
+
 export interface Politician {
   id: string;
   name: string;
   initials: string;
   role: string;
   party: string;
-  area: PoliticianArea;
+  area: PoliticianArea | string;
   legislature: string;
   verificationsCount: number;
   votesVsWords: VoteVsWord[];
   history: PoliticianHistoryItem[];
+  chamber?: string;
+  photoUrl?: string | null;
+  birthYear?: string;
+  birthPlace?: string;
+  education?: string[];
+  occupations?: string[];
+  partyHistory?: PartyHistoryEntry[];
+  changedParty?: boolean;
+  institutionalRoles?: InstitutionalRole[];
+  proposedBills?: ProposedBill[];
+  parliamentarySummary?: string;
+  source?: string;
 }
 
 export interface GovMetric {
@@ -127,6 +199,7 @@ export interface GovMetric {
 export interface FlagshipLaw {
   id: string;
   title: string;
+  area?: string;
   actionType: string;
   changeSummary: string;
   forYouWho: string;
@@ -142,6 +215,58 @@ export interface FlagshipLaw {
   statusCls: string;
   decretiNote: string;
   relatedVerificationId: string | null;
+}
+
+export interface GovMinister {
+  role: string;
+  name: string;
+  party: string;
+  politicianId?: string;
+}
+
+export interface GovKeyEvent {
+  date: string;
+  title: string;
+  summary: string;
+}
+
+export interface GovExtraLaw {
+  title: string;
+  area: string;
+  year: string;
+  status: string;
+  summary: string;
+}
+
+export interface BudgetProposal {
+  year: string;
+  title: string;
+  status: string;
+  size?: string;
+  summary: string;
+  keyMeasures: string[];
+}
+
+export interface OppositionProposal {
+  area: string;
+  title: string;
+  actRef?: string;
+  summary: string;
+}
+
+export interface OppositionPartyPlan {
+  id: string;
+  partyName: string;
+  shortName: string;
+  leader: string;
+  leaderPoliticianId?: string;
+  govIds: string[]; // governi rispetto ai quali è all'opposizione
+  hasSufficientData?: boolean;
+  planSummary: string;
+  counterBudget: string;
+  proposals: OppositionProposal[];
+  sourcesUsed?: string[];
+  updatedAt?: string;
 }
 
 export interface Government {
@@ -165,6 +290,15 @@ export interface Government {
   };
   metrics: GovMetric[];
   laws: FlagshipLaw[];
+  budgetProposals?: BudgetProposal[];
+  keyMinisters?: GovMinister[];
+  keyEvents?: GovKeyEvent[];
+  deepDiveQuestions?: string[];
+  legislativeSummary?: string;
+  extraLaws?: GovExtraLaw[];
+  blockedProposals?: GovExtraLaw[];
+  enrichedSources?: string[];
+  enrichedUpdatedAt?: string;
 }
 
 export interface DeepLinkItem {
@@ -181,7 +315,11 @@ export interface DeepLinkItem {
 export interface QaAnswer {
   question: string;
   badge: string;
+  intro?: string;
   points: string[];
+  followUpTopics?: string[];
+  sourcesUsed?: string[];
+  fromCache?: boolean;
   deepLinks: DeepLinkItem[];
 }
 

@@ -7,6 +7,7 @@ import {
   VerifyHomePage,
   VerifyLoadingPage,
 } from './pages/VerifyPages';
+import { TopicDossierPage } from './pages/TopicDossierPage';
 import { PoliticianDetailPage, PoliticiansListPage } from './pages/PoliticiansPages';
 import { GovernmentComparePage, GovernmentDetailPage } from './pages/GovernmentsPages';
 import { CompassPage, ProfilePage } from './pages/CompassAndProfilePages';
@@ -20,6 +21,7 @@ const AppRouter: React.FC = () => {
     if (verificaView === 'loading') return <VerifyLoadingPage />;
     if (verificaView === 'result') return <VerificationResultPage />;
     if (verificaView === 'qa') return <QaResultPage />;
+    if (verificaView === 'topic') return <TopicDossierPage />;
     return <VerifyHomePage />;
   }
 

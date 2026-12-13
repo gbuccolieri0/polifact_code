@@ -7,6 +7,7 @@ import {
   VERIFICATIONS,
 } from '../data/mockData';
 import { useApp } from '../context/AppContext';
+import { ApiNotFoundError, buildProTopicLive } from '../services/api';
 
 export const ModalsRoot: React.FC = () => {
   const {
@@ -242,32 +243,46 @@ export const ModalsRoot: React.FC = () => {
     setProStatus('searching');
     setProError('');
 
-    window.setTimeout(() => {
-      if (/(calcio|oroscopo|ricette|gossip|meteo|cinema)/i.test(title)) {
-        setProStatus('not_found');
-        setProError(`Nessuna serie ufficiale trovata per "${title}" su ISTAT, Eurostat o MEF.`);
-        return;
-      }
-      addProCustomTopic({
-        id: `pro-${Date.now()}`,
-        category: 'Sezione Pro',
-        name: title,
-        source: 'ISTAT • Eurostat • MEF',
-        desc: `Confronto: ${proCompare}`,
-        simpleText: `Abbiamo trovato 4 serie ufficiali aggiornate per «${title}». Puoi leggere l’andamento in Italia messo direttamente a confronto con: ${proCompare}.`,
-        metrics: [
-          { label: 'Dataset trovati', value: '4 serie', delta: 'Aggiornati 2024' },
-          {
-            label: 'Confronto',
-            value: proCompare.split(' ').slice(0, 2).join(' '),
-            delta: 'Attivo in Home',
-          },
-        ],
-        highlight: `Sezione Pro con confronto automatico su: ${proCompare}.`,
+    buildProTopicLive(title, proCompare)
+      .then((newTopic) => {
+        addProCustomTopic(newTopic);
+        setProTitle('');
+        setProStatus('idle');
+      })
+      .catch((err) => {
+        if (err instanceof ApiNotFoundError) {
+          setProStatus('not_found');
+          setProError(
+            err.message.replace(/^DATA_NOT_AVAILABLE:\s*/i, '') ||
+              `Nessuna serie ufficiale trovata per "${title}" su ISTAT, Eurostat o MEF.`
+          );
+          return;
+        }
+        // Fallback offline locale se il backend non è raggiungibile
+        if (/(calcio|oroscopo|ricette|gossip|meteo|cinema)/i.test(title)) {
+          setProStatus('not_found');
+          setProError(`Nessuna serie ufficiale trovata per "${title}" su ISTAT, Eurostat o MEF.`);
+          return;
+        }
+        addProCustomTopic({
+          id: `pro-${Date.now()}`,
+          category: 'Sezione Pro',
+          name: title,
+          source: 'ISTAT • Eurostat • MEF',
+          desc: `Confronto: ${proCompare}`,
+          simpleText: `Dossier personalizzato per «${title}» con confronto su: ${proCompare}. Premi Aggiorna per caricare le ultime leggi e serie ufficiali.`,
+          metrics: [
+            { label: 'Base confronto', value: proCompare.split(' ').slice(0, 2).join(' '), delta: 'Attivo' },
+          ],
+          highlight: `Sezione Pro con confronto automatico su: ${proCompare}.`,
+          keyQuestions: [
+            `Quali sono i dati ufficiali più recenti su ${title} in Italia?`,
+            `Come si posiziona l’Italia su ${title} rispetto a ${proCompare}?`,
+          ],
+        });
+        setProTitle('');
+        setProStatus('idle');
       });
-      setProTitle('');
-      setProStatus('idle');
-    }, 850);
   };
 
   return (

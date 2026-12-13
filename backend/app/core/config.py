@@ -6,8 +6,9 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
 
     google_cloud_project: str = "polifact"
-    google_cloud_location: str = "europe-west1"
+    google_cloud_location: str = "global"
     google_genai_use_vertexai: bool = True
+    gemini_model_fast: str = "gemini-3.5-flash"
 
     cors_origins: str = "http://localhost:5173,https://polifact.web.app,https://polifact.firebaseapp.com"
     free_daily_limit: int = 2

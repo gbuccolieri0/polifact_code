@@ -1,9 +1,12 @@
 import asyncio
 import hashlib
 import json
+import logging
 import re
 from typing import Any, AsyncGenerator
 from urllib.parse import urlparse, urlunparse
+
+logger = logging.getLogger("polifact.verify")
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from fastapi.responses import StreamingResponse
@@ -11,6 +14,12 @@ from pydantic import BaseModel
 
 from app.core.auth import CurrentUser, get_current_user
 from app.core.firestore_client import consume_verification_credit, get_db
+from app.core.guardrails import check_user_input
+from app.services.gemini_service import (
+    answer_civic_question_with_gemini,
+    answer_followup_with_gemini,
+)
+from app.services.qa_cache_service import save_qa_cache, search_qa_cache
 
 router = APIRouter(prefix="/api/v1", tags=["verify"])
 
@@ -23,10 +32,17 @@ class QaRequest(BaseModel):
     question: str
 
 
+class FollowUpTurn(BaseModel):
+    q: str
+    a: str
+
+
 class FollowUpRequest(BaseModel):
     mode: str  # "reel" | "qa"
     context_id: str
     question: str
+    page_topic: str = ""
+    history: list[FollowUpTurn] = []
 
 
 def normalize_url(raw_url: str) -> tuple[str, str]:
@@ -118,53 +134,107 @@ async def stream_verification(verification_id: str) -> StreamingResponse:
     return StreamingResponse(event_gen(), media_type="text/event-stream")
 
 
+def _load_governments_context() -> list[dict[str, Any]]:
+    try:
+        docs = get_db().collection("governments").stream()
+        cleaned: list[dict[str, Any]] = []
+        for d in docs:
+            if not d.exists:
+                continue
+            item = d.to_dict() or {}
+            item.pop("enriched_expires_at", None)
+            cleaned.append(item)
+        return cleaned
+    except Exception:
+        return []
+
+
 @router.post("/qa")
 def answer_question(
     req: QaRequest,
     user: CurrentUser = Depends(get_current_user),
 ) -> dict[str, Any]:
+    q = req.question.strip()
+    guard = check_user_input(q)
+    if not guard.allowed:
+        return {
+            "question": q,
+            "badge": "PoliFact • Neutralità e fonti ufficiali",
+            "points": [
+                guard.safe_reply or "Richiesta non consentita.",
+                "Usa le schede qui sotto per confrontare i risultati dei governi o verificare se ciò che un politico dice nei video corrisponde a come vota in Aula.",
+            ],
+            "deepLinks": [
+                {"type": "compare", "govA": "conte2", "govB": "meloni", "label": "Confronta due Governi", "sub": "Risultati economici e leggi a confronto"},
+                {"type": "gov", "govId": "meloni", "label": "Esplora le Schede Governo", "sub": "Dati ufficiali Eurostat"},
+            ],
+        }
+
     allowed, _ = consume_verification_credit(user.uid)
     if not allowed:
         raise HTTPException(status_code=429, detail={"code": "LIMIT_REACHED"})
 
-    q = req.question.strip()
-    low = q.lower()
-    if "meloni" in low or "cuneo" in low:
+    # 1. Cerca prima nel DB (Cache Semantica Auto-Alimentante su Firestore Vector Search)
+    cached_answer, query_embedding = search_qa_cache(q)
+    if cached_answer is not None:
+        return cached_answer
+
+    # 2. Se non è nel DB -> chiama Gemini 3.5 + Grounding istituzionale
+    context = _load_governments_context()
+    try:
+        answer = answer_civic_question_with_gemini(q, context)
+        # 3. Se ha trovato dati ufficiali sufficienti -> riempie il DB per la prossima volta!
+        if answer.get("hasSufficientData", True):
+            save_qa_cache(
+                question=q,
+                answer=answer,
+                embedding=query_embedding,
+                is_historical=bool(answer.get("isHistorical", False)),
+            )
+        return answer
+    except Exception as exc:
+        logger.exception("Gemini QA errore imprevisto: %s", exc)
         return {
             "question": q,
-            "badge": "Sintesi verificata • Fonti Eurostat & MEF",
+            "badge": "Servizio temporaneamente occupato",
+            "intro": "Non sono riuscito a completare la ricerca sulle fonti ufficiali in questo momento.",
             "points": [
-                "In che periodo ha governato: Dal 2022 a oggi, con rientro dell'inflazione e tassi BCE elevati.",
-                "Misure principali: Taglio del cuneo fiscale, Assegno di Inclusione e chiusura cessione crediti Superbonus.",
+                "Riprova tra qualche secondo: la tua domanda non è andata persa e puoi inviarla di nuovo.",
+                "Nel frattempo puoi consultare direttamente le schede Governi, Politici e i Dossier tematici.",
             ],
             "deepLinks": [
-                {"type": "gov", "govId": "meloni", "label": "Apri Scheda: Governo Meloni", "sub": "Riassunto in 30s + dati Eurostat"}
+                {"type": "gov", "govId": "meloni", "label": "Apri Scheda: Governo Meloni", "sub": "Leggi, ministri e dati Eurostat"},
+                {"type": "compare", "govA": "conte2", "govB": "meloni", "label": "Confronta due Governi", "sub": "Risultati economici e leggi a confronto"},
             ],
         }
-
-    return {
-        "question": q,
-        "badge": "Sintesi verificata • Fonti Eurostat & ISTAT",
-        "points": [
-            "Due governi distinti (2018–2021): Conte I (M5S-Lega) e Conte II (M5S-PD-IV-LeU).",
-            "Emergenza Covid nel 2020: lockdown, scostamenti di bilancio e Superbonus 110%.",
-        ],
-        "deepLinks": [
-            {"type": "gov", "govId": "conte1", "label": "Apri Scheda: Governo Conte I", "sub": "2018–2019 • RdC & Quota 100"},
-            {"type": "gov", "govId": "conte2", "label": "Apri Scheda: Governo Conte II", "sub": "2019–2021 • Covid & Superbonus"},
-        ],
-    }
 
 
 @router.post("/followup")
 def answer_followup(req: FollowUpRequest) -> dict[str, str]:
-    low = req.question.lower()
-    if re.search(r"esempio|pratico|semplice", low):
+    q = req.question.strip()
+    guard = check_user_input(q)
+    if not guard.allowed:
+        return {"a": guard.safe_reply or "Richiesta non consentita.", "source": "Policy Anti-Bias PoliFact"}
+
+    context = _load_governments_context()
+    history_dicts = [{"q": t.q, "a": t.a} for t in req.history[-6:]]
+    try:
+        return answer_followup_with_gemini(
+            question=q,
+            mode=req.mode,
+            official_context=context,
+            page_topic=req.page_topic,
+            history=history_dicts,
+        )
+    except Exception as exc:
+        logger.exception("Gemini FollowUp fallback attivato: %s", exc)
+        low = q.lower()
+        if re.search(r"esempio|pratico|semplice", low):
+            return {
+                "a": "Immagina il bilancio dello Stato come quello di una grande famiglia: le tasse sono le entrate mensili, mentre ospedali, scuole e bonus sono le uscite. Qui confrontiamo ogni dichiarazione direttamente con i dati ufficiali ISTAT ed Eurostat.",
+                "source": "Sintesi PoliFact • ISTAT & Eurostat",
+            }
         return {
-            "a": "Immagina il bilancio dello Stato come quello di una grande famiglia: le tasse sono le entrate mensili, mentre ospedali, scuole e bonus sono le uscite. Qui confrontiamo ogni dichiarazione direttamente con i dati ufficiali ISTAT ed Eurostat.",
-            "source": "Sintesi PoliFact • ISTAT & Eurostat",
+            "a": "Dai documenti ufficiali archiviati su Firestore, per valutare la misura conviene affiancare l'effetto diretto sui cittadini al confronto con la media dell'Area Euro nello stesso periodo.",
+            "source": "Eurostat • Normattiva • MEF",
         }
-    return {
-        "a": "Dai documenti ufficiali archiviati su Firestore, per valutare la misura conviene affiancare l'effetto diretto sui cittadini al confronto con la media dell'Area Euro nello stesso periodo.",
-        "source": "Eurostat • Normattiva • MEF",
-    }

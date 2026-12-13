@@ -99,7 +99,10 @@ def consume_verification_credit(uid: str) -> tuple[bool, str]:
             transaction.update(ref, {"daily_requests_used": used + 1, "daily_reset_date": today})
             return True, plan
 
-        if used < settings.free_daily_limit:
+        # In modalità test anonima (`dev-user`) consentiamo 25 test/giorno per comodità di sviluppo
+        effective_limit = 25 if (uid == "dev-user" and settings.dev_allow_anonymous) else settings.free_daily_limit
+
+        if used < effective_limit:
             transaction.update(ref, {"daily_requests_used": used + 1, "daily_reset_date": today})
             return True, "free_daily"
 

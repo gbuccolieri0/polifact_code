@@ -10,7 +10,6 @@ import {
   Play,
 } from 'lucide-react';
 import {
-  CUSTOM_TOPICS_CATALOG,
   VERDICT_META,
   VERIFICATIONS,
 } from '../data/mockData';
@@ -30,15 +29,17 @@ export const VerifyHomePage: React.FC = () => {
     isPaidPlan,
     isSimple,
     setReadingMode,
+    topicsCatalog,
     customTopics,
     customUserCreatedTopics,
     activeHomeTopic,
     setActiveHomeTopic,
+    openTopicDossier,
     openVerification,
   } = useApp();
 
   const feedItems = Object.values(VERIFICATIONS);
-  const allTopics = { ...CUSTOM_TOPICS_CATALOG, ...customUserCreatedTopics };
+  const allTopics = { ...topicsCatalog, ...customUserCreatedTopics };
   const activeTopicsList = isPaidPlan
     ? customTopics.map((id) => allTopics[id]).filter(Boolean)
     : [];
@@ -260,13 +261,13 @@ export const VerifyHomePage: React.FC = () => {
         </div>
 
         {isPaidPlan && selectedTopic && (
-          <div className="animate-view mt-3 bg-white rounded-2xl border border-tealInst/30 p-3.5 shadow-xs">
-            <div className="flex items-start justify-between gap-2 mb-2">
+          <div className="animate-view mt-3 bg-white rounded-2xl border border-tealInst/30 p-4 shadow-xs space-y-3">
+            <div className="flex items-start justify-between gap-2">
               <div>
                 <span className="text-[9.5px] font-bold uppercase tracking-wider text-tealInst">
-                  Sezione Personalizzata
+                  Dossier • {selectedTopic.category}
                 </span>
-                <h3 className="font-serif text-[17px] font-bold text-ink leading-tight">
+                <h3 className="font-serif text-[17.5px] font-bold text-ink leading-tight mt-0.5">
                   {selectedTopic.name}
                 </h3>
               </div>
@@ -278,29 +279,51 @@ export const VerifyHomePage: React.FC = () => {
                 {isSimple ? 'Mostra numeri' : 'In sintesi'}
               </button>
             </div>
+
             {isSimple ? (
-              <>
-                <p className="text-[12.5px] text-ink/90 leading-relaxed">{selectedTopic.simpleText}</p>
-                <p className="text-[10px] text-muted mt-2">Fonte: {selectedTopic.source}</p>
-              </>
+              <p className="text-[12.5px] text-ink/90 leading-relaxed">
+                {selectedTopic.simpleText}
+              </p>
             ) : (
-              <>
-                <p className="text-[11.5px] text-muted leading-snug mb-2.5">
-                  {selectedTopic.highlight}
-                </p>
-                <div className="grid grid-cols-2 gap-2">
-                  {selectedTopic.metrics.map((m) => (
-                    <div key={m.label} className="bg-paper rounded-xl border border-hairline p-2.5">
-                      <p className="text-[10px] text-muted">{m.label}</p>
-                      <p className="font-mono text-[15px] font-bold text-slateInst num-tabular mt-0.5">
-                        {m.value}
-                      </p>
-                      <p className="text-[10px] text-tealInst font-medium mt-0.5">{m.delta}</p>
-                    </div>
-                  ))}
-                </div>
-              </>
+              <div className="grid grid-cols-2 gap-2">
+                {selectedTopic.metrics.slice(0, 2).map((m) => (
+                  <div key={m.label} className="bg-paper rounded-xl border border-hairline p-2.5">
+                    <p className="text-[10px] text-muted truncate">{m.label}</p>
+                    <p className="font-mono text-[15px] font-bold text-slateInst num-tabular mt-0.5">
+                      {m.value}
+                    </p>
+                    <p className="text-[10px] text-tealInst font-medium mt-0.5 truncate">
+                      {m.delta}
+                    </p>
+                  </div>
+                ))}
+              </div>
             )}
+
+            {selectedTopic.latestLaws && selectedTopic.latestLaws[0] && (
+              <div className="bg-paper rounded-xl border border-hairline/80 px-3 py-2 flex items-center justify-between gap-2">
+                <div className="min-w-0">
+                  <p className="text-[9.5px] font-bold uppercase tracking-wider text-slateInst">
+                    In evidenza in Parlamento
+                  </p>
+                  <p className="text-[12px] font-semibold text-ink truncate">
+                    {selectedTopic.latestLaws[0].title}
+                  </p>
+                </div>
+                <span className="text-[9.5px] font-semibold text-tealInst bg-tealInst/10 px-2 py-0.5 rounded-full shrink-0">
+                  {selectedTopic.latestLaws[0].status || 'Attivo'}
+                </span>
+              </div>
+            )}
+
+            <button
+              type="button"
+              onClick={() => openTopicDossier(selectedTopic.id)}
+              className="w-full py-2.5 px-3.5 rounded-xl bg-slateInst text-white text-[12px] font-semibold flex items-center justify-center gap-1.5"
+            >
+              Apri dossier completo (dati, leggi, governi e domande)
+              <ArrowRight className="w-3.5 h-3.5" />
+            </button>
           </div>
         )}
       </section>
@@ -697,7 +720,7 @@ export const VerificationResultPage: React.FC = () => {
 };
 
 export const QaResultPage: React.FC = () => {
-  const { currentQa, switchTab, handleDeepLink } = useApp();
+  const { currentQa, switchTab, handleDeepLink, submitFollowUp, followUpLoading } = useApp();
   if (!currentQa) return <VerifyHomePage />;
 
   return (
@@ -711,7 +734,7 @@ export const QaResultPage: React.FC = () => {
           <ChevronLeft className="w-4 h-4" />
           Nuova ricerca
         </button>
-        <span className="text-[12px] font-semibold text-ink">Risposta Chiara</span>
+        <span className="text-[12px] font-semibold text-ink">Risposta Breve</span>
         <span className="w-14" />
       </div>
 
@@ -719,11 +742,15 @@ export const QaResultPage: React.FC = () => {
         <span className="inline-block text-[10px] font-semibold uppercase tracking-wider text-tealInst bg-tealInst/10 px-2.5 py-0.5 rounded-full mb-2">
           {currentQa.badge}
         </span>
-        <h2 className="font-serif text-[20px] font-semibold text-ink leading-snug mb-4">
+        <h2 className="font-serif text-[20px] font-semibold text-ink leading-snug mb-3">
           «{currentQa.question}»
         </h2>
 
-        <div className="bg-white rounded-2xl border border-hairline p-4 shadow-xs mb-5">
+        {currentQa.intro && (
+          <p className="text-[12.5px] text-muted leading-relaxed mb-3.5">{currentQa.intro}</p>
+        )}
+
+        <div className="bg-white rounded-2xl border border-hairline p-4 shadow-xs mb-4">
           <ul className="space-y-3">
             {currentQa.points.map((pt, i) => (
               <li key={i} className="flex gap-2.5 text-[13px] text-ink leading-relaxed">
@@ -734,34 +761,79 @@ export const QaResultPage: React.FC = () => {
               </li>
             ))}
           </ul>
+
+          {currentQa.sourcesUsed && currentQa.sourcesUsed.length > 0 && (
+            <div className="mt-3.5 pt-3 border-t border-hairline flex flex-wrap items-center gap-1.5">
+              <span className="text-[10px] font-bold uppercase tracking-wider text-muted mr-0.5">
+                Fonti:
+              </span>
+              {currentQa.sourcesUsed.map((src) => (
+                <span
+                  key={src}
+                  className="text-[10px] font-medium text-slateInst bg-paper border border-hairline px-2 py-0.5 rounded-full"
+                >
+                  {src}
+                </span>
+              ))}
+            </div>
+          )}
         </div>
 
-        <p className="text-[11px] font-semibold uppercase tracking-wider text-muted mb-2.5">
-          Approfondisci nell’app
-        </p>
-        <div className="space-y-2.5">
-          {currentQa.deepLinks.map((dl, idx) => (
-            <button
-              key={idx}
-              type="button"
-              onClick={() => handleDeepLink(dl)}
-              className="w-full text-left bg-white hover:bg-paper border border-hairline hover:border-slateInst/50 rounded-xl p-3 flex items-center justify-between gap-3 shadow-xs transition"
-            >
-              <div className="min-w-0">
-                <p className="text-[13px] font-semibold text-slateInst truncate">{dl.label}</p>
-                <p className="text-[11px] text-muted truncate">{dl.sub}</p>
-              </div>
-              <ChevronRight className="w-4 h-4 text-muted shrink-0" />
-            </button>
-          ))}
-        </div>
+        {currentQa.followUpTopics && currentQa.followUpTopics.length > 0 && (
+          <section className="mb-4">
+            <p className="text-[11px] font-semibold uppercase tracking-wider text-tealInst mb-2">
+              Su quale argomento vuoi approfondire?
+            </p>
+            <div className="flex flex-wrap gap-1.5">
+              {currentQa.followUpTopics.map((topic) => (
+                <button
+                  key={topic}
+                  type="button"
+                  disabled={followUpLoading}
+                  onClick={() => submitFollowUp('qa', 'current-qa', `Approfondisci: ${topic}`)}
+                  className="text-left text-[11.5px] font-medium text-slateInst bg-white hover:bg-[#1E3A5F]/[0.06] border border-slateInst/25 rounded-xl px-3 py-2 transition shadow-2xs disabled:opacity-60"
+                >
+                  {topic} →
+                </button>
+              ))}
+            </div>
+          </section>
+        )}
 
         <FollowUpChat
           mode="qa"
           contextId="current-qa"
-          suggestions={['Fai un esempio pratico', 'Cosa ha cambiato il governo successivo?']}
-          className="mt-5"
+          suggestions={
+            currentQa.followUpTopics && currentQa.followUpTopics.length > 0
+              ? ['Fai un esempio pratico', 'Quali proposte invece non sono passate?']
+              : ['Fai un esempio pratico', 'Cosa ha cambiato il governo successivo?']
+          }
+          className="mb-5"
         />
+
+        {currentQa.deepLinks.length > 0 && (
+          <>
+            <p className="text-[11px] font-semibold uppercase tracking-wider text-muted mb-2.5">
+              Schede correlate nell’app
+            </p>
+            <div className="space-y-2.5">
+              {currentQa.deepLinks.map((dl, idx) => (
+                <button
+                  key={idx}
+                  type="button"
+                  onClick={() => handleDeepLink(dl)}
+                  className="w-full text-left bg-white hover:bg-paper border border-hairline hover:border-slateInst/50 rounded-xl p-3 flex items-center justify-between gap-3 shadow-xs transition"
+                >
+                  <div className="min-w-0">
+                    <p className="text-[13px] font-semibold text-slateInst truncate">{dl.label}</p>
+                    <p className="text-[11px] text-muted truncate">{dl.sub}</p>
+                  </div>
+                  <ChevronRight className="w-4 h-4 text-muted shrink-0" />
+                </button>
+              ))}
+            </div>
+          </>
+        )}
       </div>
     </div>
   );
