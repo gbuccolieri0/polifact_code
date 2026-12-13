@@ -34,6 +34,9 @@ export const TopicDossierPage: React.FC = () => {
     customUserCreatedTopics,
     updateTopicDossier,
     closeTopicDossier,
+    canGoBack,
+    backLabel,
+    goBack,
     isSimple,
     handleDeepLink,
     openVerification,
@@ -93,11 +96,11 @@ export const TopicDossierPage: React.FC = () => {
       <div className="sticky top-0 z-20 bg-paper/95 backdrop-blur border-b border-hairline px-4 py-3 flex items-center justify-between gap-2">
         <button
           type="button"
-          onClick={closeTopicDossier}
-          className="flex items-center gap-1 text-[13px] font-medium text-slateInst shrink-0"
+          onClick={() => goBack(closeTopicDossier)}
+          className="flex items-center gap-1 text-[13px] font-medium text-slateInst shrink-0 max-w-[110px]"
         >
-          <ChevronLeft className="w-4 h-4" />
-          Home
+          <ChevronLeft className="w-4 h-4 shrink-0" />
+          <span className="truncate">{canGoBack && backLabel ? backLabel : 'Home'}</span>
         </button>
         <ReadingModeSwitch />
         <button

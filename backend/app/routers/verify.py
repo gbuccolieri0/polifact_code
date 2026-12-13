@@ -13,19 +13,30 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 
 from app.core.auth import CurrentUser, get_current_user
-from app.core.firestore_client import consume_verification_credit, get_db
+from app.core.config import get_settings
+from app.core.firestore_client import consume_verification_credit, get_db, get_or_create_user
 from app.core.guardrails import check_user_input
 from app.services.gemini_service import (
     answer_civic_question_with_gemini,
     answer_followup_with_gemini,
 )
 from app.services.qa_cache_service import save_qa_cache, search_qa_cache
+from app.services.tasks_service import enqueue_video_verification
 
 router = APIRouter(prefix="/api/v1", tags=["verify"])
 
 
+PLAN_MAX_DURATION_SEC: dict[str, int] = {
+    "free": 180,        # 3 minuti
+    "cittadino": 360,   # 6 minuti (include anche i pacchetti ricarica 5/10/20 video)
+    "pro": 900,         # 15 minuti
+}
+
+
 class VerifyRequest(BaseModel):
     url: str
+    plan_hint: str | None = None    # Usato solo in modalità demo (DEV_ALLOW_ANONYMOUS=true)
+    using_pack: bool = False        # True se l'utente sta usando un pacchetto ricarica (livello Cittadino = 6 min)
 
 
 class QaRequest(BaseModel):
@@ -72,12 +83,30 @@ def start_verification(
 ) -> dict[str, Any]:
     clean_url, url_hash = normalize_url(req.url)
     db = get_db()
+    settings = get_settings()
+    profile = get_or_create_user(user.uid, email=user.email, name=user.name)
+
+    # Determina il livello effettivo di durata video:
+    # Free = 3 min | Cittadino o Pacchetto Ricarica = 6 min | Pro = 15 min
+    effective_tier = str(profile.get("plan") or "free")
+    if settings.dev_allow_anonymous and req.plan_hint in PLAN_MAX_DURATION_SEC:
+        effective_tier = req.plan_hint
+    if effective_tier == "free" and (req.using_pack or int(profile.get("extra_video_credits") or 0) > 0):
+        effective_tier = "cittadino"
+
+    max_duration_sec = PLAN_MAX_DURATION_SEC.get(effective_tier, 180)
+
     ref = db.collection("verifications").document(url_hash)
     snap = ref.get()
 
-    # 1. Cache Hit -> costo AI €0, risposta istantanea!
-    if snap.exists and (snap.to_dict() or {}).get("status") == "done":
-        return {"verification_id": url_hash, "cached": True, "status": "done", "data": snap.to_dict()}
+    # 1. Cache Hit intelligente sulla durata -> costo AI €0 solo se il video è completo o copre il piano dell'utente!
+    if snap.exists:
+        cached_doc = snap.to_dict() or {}
+        if cached_doc.get("status") == "done":
+            was_truncated = bool(cached_doc.get("truncatedByPlan", False))
+            cached_analyzed = int(cached_doc.get("analyzedDurationSeconds") or 0)
+            if (not was_truncated) or (cached_analyzed >= max_duration_sec):
+                return {"verification_id": url_hash, "cached": True, "status": "done", "data": cached_doc}
 
     # 2. Controllo limite Free / scala pacchetto ricarica (transazione ACID)
     allowed, reason = consume_verification_credit(user.uid)
@@ -86,11 +115,17 @@ def start_verification(
             status_code=status.HTTP_429_TOO_MANY_REQUESTS,
             detail={
                 "code": "LIMIT_REACHED",
-                "message": "Hai raggiunto il limite giornaliero del Piano Free. Ricarica un pacchetto video o passa a Cittadino.",
+                "message": "Hai raggiunto il limite giornaliero del Piano Free. Ricarica un pacchetto video (fino a 6 min) o passa a Cittadino/Pro.",
             },
         )
 
-    # 3. In Fase 1 (prima del Worker Cloud Tasks Step 6) crea record in coda
+    # Se il credito scalato proviene da un pacchetto ricarica, garantisce sempre livello Cittadino (6 min)
+    if reason == "extra_pack" and effective_tier == "free":
+        effective_tier = "cittadino"
+        max_duration_sec = PLAN_MAX_DURATION_SEC["cittadino"]
+    credit_source = "extra_pack" if (reason == "extra_pack" or req.using_pack) else reason
+
+    # 3. Crea record iniziale in coda e invia task asincrono a Cloud Tasks -> polifact-worker
     platform = "Instagram Reel"
     if "tiktok" in clean_url:
         platform = "TikTok"
@@ -106,32 +141,95 @@ def start_verification(
             "normalized_url": clean_url,
             "platform": platform,
             "status": "queued",
-            "credit_source": reason,
+            "step": 1,
+            "step_label": f"Video preso in carico (fino a {max_duration_sec // 60} min)…",
+            "credit_source": credit_source,
+            "planTierApplied": effective_tier,
+            "maxAllowedDurationSeconds": max_duration_sec,
         },
         merge=True,
     )
-    return {"verification_id": url_hash, "cached": False, "status": "queued", "credit_source": reason}
+
+    enqueued, detail = enqueue_video_verification(
+        verification_id=url_hash,
+        url=req.url.strip(),
+        platform=platform,
+        plan_tier=effective_tier,
+        max_duration_sec=max_duration_sec,
+        credit_source=credit_source,
+    )
+    if not enqueued:
+        ref.set(
+            {
+                "status": "failed",
+                "error_message": "Il worker di analisi video non è ancora attivo sul server. Completa il deploy di polifact-worker.",
+            },
+            merge=True,
+        )
+        return {"verification_id": url_hash, "cached": False, "status": "failed", "detail": detail}
+
+    return {
+        "verification_id": url_hash,
+        "cached": False,
+        "status": "queued",
+        "credit_source": credit_source,
+        "plan_tier": effective_tier,
+        "max_duration_sec": max_duration_sec,
+    }
+
+
+@router.get("/verify/{verification_id}")
+def get_verification(verification_id: str) -> dict[str, Any]:
+    snap = get_db().collection("verifications").document(verification_id).get()
+    if not snap.exists:
+        raise HTTPException(status_code=404, detail="Verifica non trovata")
+    return snap.to_dict() or {}
 
 
 @router.get("/verify/{verification_id}/stream")
 async def stream_verification(verification_id: str) -> StreamingResponse:
     async def event_gen() -> AsyncGenerator[str, None]:
-        steps = [
-            (1, "Ascolto del video e trascrizione"),
-            (2, "Riconoscimento di chi parla"),
-            (3, "Controllo delle frasi sui documenti ufficiali"),
-            (4, "Preparazione della sintesi chiara con fonti"),
-        ]
-        for idx, label in steps:
-            payload = json.dumps({"step": idx, "label": label})
-            yield f"event: step\ndata: {payload}\n\n"
-            await asyncio.sleep(0.45)
+        db = get_db()
+        ref = db.collection("verifications").document(verification_id)
+        last_step = -1
+        last_label = ""
 
-        snap = get_db().collection("verifications").document(verification_id).get()
-        data = snap.to_dict() if snap.exists else {"id": verification_id, "status": "done"}
-        yield f"event: done\ndata: {json.dumps(data, default=str)}\n\n"
+        # Polling leggero su Firestore (max ~240s per coprire anche video Pro fino a 15 min)
+        for _ in range(240):
+            snap = ref.get()
+            if not snap.exists:
+                err_payload = json.dumps({"message": "Verifica non trovata."})
+                yield f"event: error\ndata: {err_payload}\n\n"
+                return
 
-    return StreamingResponse(event_gen(), media_type="text/event-stream")
+            data = snap.to_dict() or {}
+            st = data.get("status", "queued")
+            step = int(data.get("step", 1) or 1)
+            label = str(data.get("step_label") or "Elaborazione video in corso…")
+
+            if step != last_step or label != last_label:
+                last_step = step
+                last_label = label
+                yield f"event: step\ndata: {json.dumps({'step': step, 'label': label})}\n\n"
+
+            if st == "done":
+                yield f"event: done\ndata: {json.dumps(data, default=str)}\n\n"
+                return
+
+            if st == "failed":
+                err_msg = data.get("error_message") or "Impossibile analizzare questo video."
+                yield f"event: error\ndata: {json.dumps({'message': err_msg})}\n\n"
+                return
+
+            await asyncio.sleep(1.0)
+
+        yield f"event: error\ndata: {json.dumps({'message': 'Tempo massimo superato durante l’analisi del video. Riprova tra poco.'})}\n\n"
+
+    return StreamingResponse(
+        event_gen(),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
 
 
 def _load_governments_context() -> list[dict[str, Any]]:

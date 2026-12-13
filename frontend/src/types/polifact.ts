@@ -95,6 +95,16 @@ export interface VerificationItem {
   sourceUrl: string;
   thumbLabel: string;
   viewsToday: string;
+  transcript?: string;
+  analysisMode?: 'audio_full' | 'audio_partial' | 'metadata_only' | string;
+  coverageLabel?: string;
+  actualDurationSeconds?: number;
+  analyzedDurationSeconds?: number;
+  maxAllowedDurationSeconds?: number;
+  planTierApplied?: string;
+  truncatedByPlan?: boolean;
+  truncationNotice?: string;
+  followUpTopics?: string[];
   claims: Claim[];
 }
 

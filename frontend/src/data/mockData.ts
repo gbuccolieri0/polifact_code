@@ -512,6 +512,13 @@ export const VERIFICATIONS: Record<string, VerificationItem> = {
     sourceUrl: 'instagram.com/reel/Cx92kL8pQ1a (Archiviato)',
     thumbLabel: 'Intervento Conferenza Stampa • Palazzo Chigi',
     viewsToday: '14,2k verifiche',
+    analysisMode: 'audio_full',
+    coverageLabel: 'Audio integrale analizzato (00:58)',
+    followUpTopics: [
+      'Confronto tasso occupazione Italia vs Area Euro',
+      'Quanto è costato davvero il Superbonus 110%?',
+      'Come funziona il taglio del cuneo fiscale sotto i 35.000€',
+    ],
     claims: [
       {
         index: 1,
@@ -612,6 +619,13 @@ export const VERIFICATIONS: Record<string, VerificationItem> = {
     sourceUrl: 'tiktok.com/@giuseppeconte/video/7431928 (Archiviato)',
     thumbLabel: 'Estratto intervista TV • La7',
     viewsToday: '9,8k verifiche',
+    analysisMode: 'audio_full',
+    coverageLabel: 'Audio integrale analizzato (01:04)',
+    followUpTopics: [
+      'Come è cambiata la spesa sanitaria dal 2019 a oggi?',
+      'Quali fattori hanno spinto il PIL nel 2021-2022',
+      'Stato di attuazione dei fondi PNRR sulla sanità',
+    ],
     claims: [
       {
         index: 1,
@@ -683,6 +697,13 @@ export const VERIFICATIONS: Record<string, VerificationItem> = {
     sourceUrl: 'youtube.com/shorts/9kL2mPxA1 (Archiviato)',
     thumbLabel: 'Dichiarazione Transatlantico • Camera',
     viewsToday: '7,4k verifiche',
+    analysisMode: 'audio_full',
+    coverageLabel: 'Audio integrale analizzato (00:46)',
+    followUpTopics: [
+      'Perché i salari reali italiani sono fermi dal 1990?',
+      'Cosa prevede la proposta di salario minimo a 9€',
+      'Quanti lavoratori italiani guadagnano sotto i 9€/ora',
+    ],
     claims: [
       {
         index: 1,

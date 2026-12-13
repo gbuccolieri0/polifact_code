@@ -22,6 +22,7 @@ export const ModalsRoot: React.FC = () => {
     addProCustomTopic,
     buyTopupPack,
     extraVideoCredits,
+    verifications,
   } = useApp();
 
   const [proTitle, setProTitle] = useState('');
@@ -38,7 +39,9 @@ export const ModalsRoot: React.FC = () => {
   };
 
   if (activeModal.type === 'source') {
-    const s = VERIFICATIONS[activeModal.verificationId].claims[activeModal.claimIdx].source;
+    const vItem = verifications[activeModal.verificationId] || VERIFICATIONS[activeModal.verificationId];
+    const s = vItem?.claims[activeModal.claimIdx]?.source;
+    if (!s) return null;
     return (
       <div className="absolute inset-0 z-50 flex flex-col justify-end bg-ink/45 backdrop-blur-[1.5px]">
         <div className="flex-1" onClick={close} />
@@ -88,8 +91,9 @@ export const ModalsRoot: React.FC = () => {
   }
 
   if (activeModal.type === 'story') {
-    const item = VERIFICATIONS[activeModal.verificationId];
-    const claim = item.claims[activeModal.claimIdx];
+    const item = verifications[activeModal.verificationId] || VERIFICATIONS[activeModal.verificationId];
+    const claim = item?.claims[activeModal.claimIdx];
+    if (!item || !claim) return null;
     const vm = VERDICT_META[claim.verdict];
 
     return (
@@ -185,7 +189,7 @@ export const ModalsRoot: React.FC = () => {
           <div className="flex items-start justify-between gap-2 mb-3">
             <div>
               <span className="text-[10px] font-bold uppercase tracking-wider text-tealInst bg-tealInst/10 px-2 py-0.5 rounded-full">
-                Senza abbonamento
+                Livello Cittadino • Senza abbonamento
               </span>
               <h3 className="font-serif text-[19px] font-bold text-ink mt-1.5">Ricarica pacchetto video</h3>
             </div>
@@ -198,7 +202,8 @@ export const ModalsRoot: React.FC = () => {
             </button>
           </div>
           <p className="text-[12px] text-muted mb-4">
-            Paga solo quando ti serve, senza rinnovo mensile. I video ricaricati non scadono.
+            Paga solo quando ti serve, senza rinnovo mensile. Ogni video ricaricato ha{' '}
+            <strong className="text-ink">livello Cittadino (fino a 6 minuti di analisi e fino a 10 punti verificati)</strong> e non scade mai.
           </p>
           <div className="grid grid-cols-3 gap-2.5 mb-4">
             {TOPUP_PACKS.map((pk) => (

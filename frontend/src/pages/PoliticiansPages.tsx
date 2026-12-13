@@ -339,6 +339,9 @@ export const PoliticianDetailPage: React.FC = () => {
   const {
     currentPoliticianId,
     setPoliticiView,
+    canGoBack,
+    backLabel,
+    goBack,
     followedPoliticians,
     toggleFollowPolitician,
     isSimple,
@@ -521,11 +524,11 @@ export const PoliticianDetailPage: React.FC = () => {
       <div className="sticky top-0 z-20 bg-paper/95 backdrop-blur border-b border-hairline px-4 py-3 flex items-center justify-between gap-2">
         <button
           type="button"
-          onClick={() => setPoliticiView('list')}
-          className="flex items-center gap-1 text-[13px] font-medium text-slateInst shrink-0"
+          onClick={() => goBack(() => setPoliticiView('list'))}
+          className="flex items-center gap-1 text-[13px] font-medium text-slateInst shrink-0 max-w-[110px]"
         >
-          <ChevronLeft className="w-4 h-4" />
-          Politici
+          <ChevronLeft className="w-4 h-4 shrink-0" />
+          <span className="truncate">{canGoBack && backLabel ? backLabel : 'Politici'}</span>
         </button>
         <ReadingModeSwitch />
         <button

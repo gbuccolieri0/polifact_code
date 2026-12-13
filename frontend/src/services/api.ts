@@ -7,6 +7,7 @@ import type {
   Politician,
   PoliticiansListResponse,
   QaAnswer,
+  VerificationItem,
 } from '../types/polifact';
 
 const API_BASE_URL = (
@@ -283,4 +284,80 @@ export async function enrichPoliticianLive(id: string): Promise<Politician> {
     { method: 'POST' }
   );
   return mergePoliticianWithLocal(id, remote);
+}
+
+export async function fetchFeedLive(limit = 10): Promise<VerificationItem[]> {
+  const items = await apiFetch<VerificationItem[]>(`/api/v1/feed?limit=${limit}`);
+  return (items || []).filter((x) => x && x.id && Array.isArray(x.claims) && x.claims.length > 0);
+}
+
+export interface StartVerifyResponse {
+  verification_id: string;
+  cached: boolean;
+  status: 'queued' | 'processing' | 'done' | 'failed';
+  data?: VerificationItem;
+  detail?: string;
+}
+
+export async function startVideoVerificationLive(
+  url: string,
+  opts?: { planHint?: string; usingPack?: boolean }
+): Promise<StartVerifyResponse> {
+  return apiFetch<StartVerifyResponse>('/api/v1/verify', {
+    method: 'POST',
+    body: JSON.stringify({
+      url,
+      plan_hint: opts?.planHint,
+      using_pack: Boolean(opts?.usingPack),
+    }),
+  });
+}
+
+export function subscribeVerificationStream(
+  verificationId: string,
+  handlers: {
+    onStep: (step: number, label: string) => void;
+    onDone: (item: VerificationItem) => void;
+    onError: (message: string) => void;
+  }
+): () => void {
+  const es = new EventSource(
+    `${API_BASE_URL}/api/v1/verify/${encodeURIComponent(verificationId)}/stream`
+  );
+
+  es.addEventListener('step', (ev) => {
+    try {
+      const payload = JSON.parse((ev as MessageEvent).data) as { step: number; label: string };
+      handlers.onStep(payload.step || 1, payload.label || 'Analisi in corso…');
+    } catch {
+      // ignore malformed event
+    }
+  });
+
+  es.addEventListener('done', (ev) => {
+    es.close();
+    try {
+      const item = JSON.parse((ev as MessageEvent).data) as VerificationItem;
+      handlers.onDone(item);
+    } catch {
+      handlers.onError('Errore nella lettura del risultato della verifica.');
+    }
+  });
+
+  es.addEventListener('error', (ev) => {
+    es.close();
+    const raw = (ev as MessageEvent).data;
+    if (raw) {
+      try {
+        const parsed = JSON.parse(raw) as { message?: string };
+        handlers.onError(parsed.message || 'Impossibile completare la verifica di questo video.');
+        return;
+      } catch {
+        // fallback below
+      }
+    }
+    handlers.onError('Connessione interrotta durante la verifica del video. Riprova tra poco.');
+  });
+
+  return () => es.close();
 }

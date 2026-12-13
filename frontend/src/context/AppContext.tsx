@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useEffect, useState } from 'react';
+import React, { createContext, useContext, useEffect, useRef, useState } from 'react';
 import {
   buildQaAnswer,
   CUSTOM_TOPICS_CATALOG,
@@ -10,10 +10,13 @@ import {
 import {
   ApiLimitError,
   askQuestionLive,
+  fetchFeedLive,
   fetchGovernmentsLive,
   fetchOppositionPlansLive,
   fetchTopicsLive,
   sendFollowUpLive,
+  startVideoVerificationLive,
+  subscribeVerificationStream,
 } from '../services/api';
 import type {
   CustomTopic,
@@ -27,6 +30,7 @@ import type {
   ReadingMode,
   TabId,
   UserProfile,
+  VerificationItem,
 } from '../types/polifact';
 
 export type ActiveModal =
@@ -36,9 +40,119 @@ export type ActiveModal =
   | { type: 'topup' }
   | { type: 'topics' };
 
+export interface NavSnapshot {
+  activeTab: TabId;
+  verificaView: 'home' | 'loading' | 'result' | 'qa' | 'topic';
+  politiciView: 'list' | 'detail';
+  governiView: 'detail' | 'compare';
+  selectedGovId: string;
+  compareGovA: string;
+  compareGovB: string;
+  currentPoliticianId: string | null;
+  currentVerificationId: string;
+  currentTopicId: string | null;
+}
+
+const DEFAULT_SNAP: NavSnapshot = {
+  activeTab: 'verifica',
+  verificaView: 'home',
+  politiciView: 'list',
+  governiView: 'detail',
+  selectedGovId: 'meloni',
+  compareGovA: 'conte2',
+  compareGovB: 'meloni',
+  currentPoliticianId: null,
+  currentVerificationId: 'reel-lavoro-bilancio',
+  currentTopicId: null,
+};
+
+function parseHashToSnapshot(rawHash: string): NavSnapshot {
+  const clean = (rawHash || '').replace(/^#\/?/, '').trim();
+  if (!clean || clean === 'home') return { ...DEFAULT_SNAP };
+
+  const parts = clean.split('/').map((p) => decodeURIComponent(p));
+  const head = parts[0];
+
+  if (head === 'politico' && parts[1]) {
+    return { ...DEFAULT_SNAP, activeTab: 'politici', politiciView: 'detail', currentPoliticianId: parts[1] };
+  }
+  if (head === 'politici') {
+    return { ...DEFAULT_SNAP, activeTab: 'politici', politiciView: 'list' };
+  }
+  if (head === 'governo' && parts[1] && GOVERNMENTS[parts[1]]) {
+    return { ...DEFAULT_SNAP, activeTab: 'governi', governiView: 'detail', selectedGovId: parts[1] };
+  }
+  if (head === 'governi') {
+    return { ...DEFAULT_SNAP, activeTab: 'governi', governiView: 'detail' };
+  }
+  if (head === 'confronto') {
+    const a = parts[1] && GOVERNMENTS[parts[1]] ? parts[1] : 'conte2';
+    const b = parts[2] && GOVERNMENTS[parts[2]] ? parts[2] : 'meloni';
+    return { ...DEFAULT_SNAP, activeTab: 'governi', governiView: 'compare', compareGovA: a, compareGovB: b };
+  }
+  if (head === 'dossier' && parts[1]) {
+    return { ...DEFAULT_SNAP, activeTab: 'verifica', verificaView: 'topic', currentTopicId: parts[1] };
+  }
+  if (head === 'verifica' && parts[1] && VERIFICATIONS[parts[1]]) {
+    return { ...DEFAULT_SNAP, activeTab: 'verifica', verificaView: 'result', currentVerificationId: parts[1] };
+  }
+  if (head === 'bussola') {
+    return { ...DEFAULT_SNAP, activeTab: 'bussola' };
+  }
+  if (head === 'profilo') {
+    return { ...DEFAULT_SNAP, activeTab: 'profilo' };
+  }
+  return { ...DEFAULT_SNAP };
+}
+
+function snapToHash(s: NavSnapshot): string {
+  if (s.activeTab === 'profilo') return '#profilo';
+  if (s.activeTab === 'bussola') return '#bussola';
+  if (s.activeTab === 'politici') {
+    if (s.politiciView === 'detail' && s.currentPoliticianId) {
+      return `#politico/${encodeURIComponent(s.currentPoliticianId)}`;
+    }
+    return '#politici';
+  }
+  if (s.activeTab === 'governi') {
+    if (s.governiView === 'compare') {
+      return `#confronto/${encodeURIComponent(s.compareGovA)}/${encodeURIComponent(s.compareGovB)}`;
+    }
+    return `#governo/${encodeURIComponent(s.selectedGovId)}`;
+  }
+  // activeTab === 'verifica'
+  if (s.verificaView === 'topic' && s.currentTopicId) {
+    return `#dossier/${encodeURIComponent(s.currentTopicId)}`;
+  }
+  if (s.verificaView === 'result' && s.currentVerificationId) {
+    return `#verifica/${encodeURIComponent(s.currentVerificationId)}`;
+  }
+  if (s.verificaView === 'qa') return '#risposta';
+  return '#home';
+}
+
+function sameNavSnapshot(a: NavSnapshot, b: NavSnapshot): boolean {
+  return (
+    a.activeTab === b.activeTab &&
+    a.verificaView === b.verificaView &&
+    a.politiciView === b.politiciView &&
+    a.governiView === b.governiView &&
+    a.selectedGovId === b.selectedGovId &&
+    a.compareGovA === b.compareGovA &&
+    a.compareGovB === b.compareGovB &&
+    a.currentPoliticianId === b.currentPoliticianId &&
+    a.currentVerificationId === b.currentVerificationId &&
+    a.currentTopicId === b.currentTopicId
+  );
+}
+
 interface AppContextValue {
   activeTab: TabId;
   previousTab: TabId;
+  canGoBack: boolean;
+  backLabel: string | null;
+  previousNavTab: TabId | null;
+  goBack: (fallback?: () => void) => void;
   readingMode: ReadingMode;
   isSimple: boolean;
   isPaidPlan: boolean;
@@ -52,6 +166,10 @@ interface AppContextValue {
   setLimitWarningVisible: (v: boolean) => void;
 
   // Verifica
+  verifications: Record<string, VerificationItem>;
+  verifyStep: number;
+  verifyStepLabel: string;
+  verifyError: string | null;
   verificaView: 'home' | 'loading' | 'result' | 'qa' | 'topic';
   currentVerificationId: string;
   currentQa: QaAnswer | null;
@@ -135,7 +253,14 @@ interface AppContextValue {
 const AppContext = createContext<AppContextValue | null>(null);
 
 export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const [activeTab, setActiveTab] = useState<TabId>('verifica');
+  const initialSnapRef = useRef<NavSnapshot | null>(null);
+  if (initialSnapRef.current === null) {
+    initialSnapRef.current =
+      typeof window !== 'undefined' ? parseHashToSnapshot(window.location.hash) : { ...DEFAULT_SNAP };
+  }
+  const initSnap = initialSnapRef.current;
+
+  const [activeTab, setActiveTab] = useState<TabId>(initSnap.activeTab);
   const [previousTab, setPreviousTab] = useState<TabId>('verifica');
   const [readingMode, setReadingModeState] = useState<ReadingMode>('simple');
 
@@ -151,10 +276,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [extraVideoCredits, setExtraVideoCredits] = useState(0);
   const [limitWarningVisible, setLimitWarningVisible] = useState(false);
 
-  const [verificaView, setVerificaView] = useState<'home' | 'loading' | 'result' | 'qa' | 'topic'>('home');
-  const [currentVerificationId, setCurrentVerificationId] = useState('reel-lavoro-bilancio');
+  const [verifications, setVerifications] = useState<Record<string, VerificationItem>>(VERIFICATIONS);
+  const [verifyStep, setVerifyStep] = useState<number>(0);
+  const [verifyStepLabel, setVerifyStepLabel] = useState<string>('');
+  const [verifyError, setVerifyError] = useState<string | null>(null);
+  const verifyStreamCloseRef = useRef<(() => void) | null>(null);
+
+  const [verificaView, setVerificaView] = useState<'home' | 'loading' | 'result' | 'qa' | 'topic'>(
+    initSnap.verificaView
+  );
+  const [currentVerificationId, setCurrentVerificationId] = useState(initSnap.currentVerificationId);
   const [currentQa, setCurrentQa] = useState<QaAnswer | null>(null);
-  const [currentTopicId, setCurrentTopicId] = useState<string | null>(null);
+  const [currentTopicId, setCurrentTopicId] = useState<string | null>(initSnap.currentTopicId);
   const [searchInput, setSearchInput] = useState('');
 
   const [reelFollowUps, setReelFollowUps] = useState<Record<string, FollowUpMessage[]>>({});
@@ -162,8 +295,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [followUpLoading, setFollowUpLoading] = useState(false);
   const [pendingFollowUpQuestion, setPendingFollowUpQuestion] = useState<string | null>(null);
 
-  const [politiciView, setPoliticiView] = useState<'list' | 'detail'>('list');
-  const [currentPoliticianId, setCurrentPoliticianId] = useState<string | null>(null);
+  const [politiciView, setPoliticiViewState] = useState<'list' | 'detail'>(initSnap.politiciView);
+  const [currentPoliticianId, setCurrentPoliticianId] = useState<string | null>(
+    initSnap.currentPoliticianId
+  );
   const [politicianDirectoryCache, setPoliticianDirectoryCache] = useState<
     Record<string, PoliticianListItem>
   >(() => {
@@ -187,10 +322,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     useState<Record<string, OppositionPartyPlan>>(OPPOSITION_PLANS);
   const [backendConnected, setBackendConnected] = useState(false);
 
-  const [governiView, setGoverniView] = useState<'detail' | 'compare'>('detail');
-  const [selectedGovId, setSelectedGovId] = useState('meloni');
-  const [compareGovA, setCompareGovA] = useState('conte2');
-  const [compareGovB, setCompareGovB] = useState('meloni');
+  const [governiView, setGoverniViewState] = useState<'detail' | 'compare'>(initSnap.governiView);
+  const [selectedGovId, setSelectedGovIdState] = useState(initSnap.selectedGovId);
+  const [compareGovA, setCompareGovA] = useState(initSnap.compareGovA);
+  const [compareGovB, setCompareGovB] = useState(initSnap.compareGovB);
   const [highlightLawId, setHighlightLawId] = useState<string | null>(null);
 
   const [topicsCatalog, setTopicsCatalog] =
@@ -209,6 +344,154 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [activeModal, setActiveModal] = useState<ActiveModal>(null);
   const [activeGlossaryKey, setActiveGlossaryKey] = useState<string | null>(null);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
+
+  // --- SPA Navigation History Stack + Browser Back/Swipe Sync ---
+  const navStackRef = useRef<NavSnapshot[]>([initSnap]);
+  const navIndexRef = useRef<number>(0);
+  const [navVersion, setNavVersion] = useState(0);
+
+  const applySnapshot = (snap: NavSnapshot) => {
+    setActiveTab(snap.activeTab);
+    setVerificaView(snap.verificaView);
+    setPoliticiViewState(snap.politiciView);
+    setGoverniViewState(snap.governiView);
+    setSelectedGovIdState(snap.selectedGovId);
+    setCompareGovA(snap.compareGovA);
+    setCompareGovB(snap.compareGovB);
+    setCurrentPoliticianId(snap.currentPoliticianId);
+    setCurrentVerificationId(snap.currentVerificationId);
+    setCurrentTopicId(snap.currentTopicId);
+    setLimitWarningVisible(false);
+    const scroller = document.querySelector('.mobile-scroll');
+    if (scroller) scroller.scrollTop = 0;
+  };
+
+  const getCurrentSnap = (): NavSnapshot => ({
+    activeTab,
+    verificaView: verificaView === 'loading' ? 'result' : verificaView,
+    politiciView,
+    governiView,
+    selectedGovId,
+    compareGovA,
+    compareGovB,
+    currentPoliticianId,
+    currentVerificationId,
+    currentTopicId,
+  });
+
+  const commitNavigation = (patch: Partial<NavSnapshot>) => {
+    const base = navStackRef.current[navIndexRef.current] || getCurrentSnap();
+    const next: NavSnapshot = { ...base, ...patch };
+    if (base.activeTab !== 'profilo' && next.activeTab === 'profilo') {
+      setPreviousTab(base.activeTab);
+    } else if (next.activeTab !== 'profilo') {
+      setPreviousTab(next.activeTab);
+    }
+
+    applySnapshot(next);
+
+    if (sameNavSnapshot(base, next)) return;
+
+    const sliced = navStackRef.current.slice(0, navIndexRef.current + 1);
+    sliced.push(next);
+    if (sliced.length > 40) sliced.shift();
+    navStackRef.current = sliced;
+    navIndexRef.current = sliced.length - 1;
+    setNavVersion((v) => v + 1);
+
+    try {
+      window.history.pushState(
+        { polifactNav: true, stackIdx: navIndexRef.current, snap: next },
+        '',
+        snapToHash(next)
+      );
+    } catch {
+      // ignore in restricted environments
+    }
+  };
+
+  useEffect(() => {
+    try {
+      window.history.replaceState(
+        { polifactNav: true, stackIdx: 0, snap: initSnap },
+        '',
+        snapToHash(initSnap)
+      );
+    } catch {
+      // ignore
+    }
+
+    const onPopState = (event: PopStateEvent) => {
+      const st = event.state as { polifactNav?: boolean; stackIdx?: number; snap?: NavSnapshot } | null;
+      if (st && st.polifactNav && st.snap) {
+        const idx = typeof st.stackIdx === 'number' ? st.stackIdx : Math.max(0, navIndexRef.current - 1);
+        if (!navStackRef.current[idx]) {
+          navStackRef.current[idx] = st.snap;
+        }
+        navIndexRef.current = Math.max(0, Math.min(idx, navStackRef.current.length - 1));
+        applySnapshot(st.snap);
+        setNavVersion((v) => v + 1);
+      } else {
+        const parsed = parseHashToSnapshot(window.location.hash);
+        navIndexRef.current = Math.max(0, navIndexRef.current - 1);
+        applySnapshot(parsed);
+        setNavVersion((v) => v + 1);
+      }
+    };
+
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, []);
+
+  const goBack = (fallback?: () => void) => {
+    if (navIndexRef.current > 0) {
+      window.history.back();
+      return;
+    }
+    if (fallback) {
+      fallback();
+    } else {
+      commitNavigation({ activeTab: 'verifica', verificaView: 'home' });
+    }
+  };
+
+  const formatSnapLabel = (snap: NavSnapshot | undefined): string | null => {
+    if (!snap) return null;
+    if (snap.activeTab === 'profilo') return 'Profilo';
+    if (snap.activeTab === 'bussola') return 'Bussola';
+    if (snap.activeTab === 'politici') {
+      if (snap.politiciView === 'detail' && snap.currentPoliticianId) {
+        const pol =
+          politicianDirectoryCache[snap.currentPoliticianId] ||
+          POLITICIANS[snap.currentPoliticianId];
+        if (pol?.name) {
+          const words = pol.name.split(/\s+/);
+          return words.length > 1 ? words[words.length - 1] : pol.name;
+        }
+        return 'Politico';
+      }
+      return 'Politici';
+    }
+    if (snap.activeTab === 'governi') {
+      if (snap.governiView === 'compare') return 'Confronto';
+      const g = governments[snap.selectedGovId];
+      return g ? `Gov. ${g.shortName}` : 'Governi';
+    }
+    if (snap.verificaView === 'topic' && snap.currentTopicId) {
+      const t = topicsCatalog[snap.currentTopicId] || customUserCreatedTopics[snap.currentTopicId];
+      if (t?.name) return t.name.length > 16 ? `${t.name.slice(0, 15)}…` : t.name;
+      return 'Dossier';
+    }
+    if (snap.verificaView === 'result') return 'Verifica';
+    if (snap.verificaView === 'qa') return 'Risposta';
+    return 'Home';
+  };
+
+  void navVersion;
+  const canGoBack = navIndexRef.current > 0;
+  const prevSnap = canGoBack ? navStackRef.current[navIndexRef.current - 1] : undefined;
+  const backLabel = formatSnapLabel(prevSnap);
+  const previousNavTab = prevSnap ? prevSnap.activeTab : null;
 
   const isSimple = readingMode === 'simple';
   const isPaidPlan = user.plan === 'cittadino' || user.plan === 'pro';
@@ -241,8 +524,23 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       .catch(() => {
         // Fallback silenzioso ai piani locali
       });
+    fetchFeedLive()
+      .then((liveFeed) => {
+        if (!active || liveFeed.length === 0) return;
+        setVerifications((prev) => {
+          const next = { ...prev };
+          for (const item of liveFeed) {
+            next[item.id] = item;
+          }
+          return next;
+        });
+      })
+      .catch(() => {
+        // Fallback silenzioso al feed locale
+      });
     return () => {
       active = false;
+      verifyStreamCloseRef.current?.();
     };
   }, []);
 
@@ -257,19 +555,29 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const switchTab = (tab: TabId, resetSubView = true) => {
-    if (tab !== 'profilo') setPreviousTab(tab);
-    setActiveTab(tab);
-    setLimitWarningVisible(false);
+    const patch: Partial<NavSnapshot> = { activeTab: tab };
     if (resetSubView) {
-      if (tab === 'verifica') setVerificaView('home');
-      if (tab === 'politici') setPoliticiView('list');
-      if (tab === 'governi') setGoverniView('detail');
+      if (tab === 'verifica') patch.verificaView = 'home';
+      if (tab === 'politici') patch.politiciView = 'list';
+      if (tab === 'governi') patch.governiView = 'detail';
     }
+    commitNavigation(patch);
+  };
+
+  const setPoliticiView = (v: 'list' | 'detail') => {
+    commitNavigation({ activeTab: 'politici', politiciView: v });
+  };
+
+  const setGoverniView = (v: 'detail' | 'compare') => {
+    commitNavigation({ activeTab: 'governi', governiView: v });
+  };
+
+  const setSelectedGovId = (id: string) => {
+    commitNavigation({ activeTab: 'governi', governiView: 'detail', selectedGovId: id });
   };
 
   const openProfilePage = () => {
-    if (activeTab !== 'profilo') setPreviousTab(activeTab);
-    setActiveTab('profilo');
+    commitNavigation({ activeTab: 'profilo' });
   };
 
   const setReadingMode = (mode: ReadingMode) => {
@@ -278,12 +586,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const openVerification = (id: string, withLoading = false) => {
-    setActiveTab('verifica');
-    setCurrentVerificationId(id);
-    if (!withLoading) {
-      setVerificaView('result');
-      return;
-    }
+    commitNavigation({
+      activeTab: 'verifica',
+      verificaView: 'result',
+      currentVerificationId: id,
+    });
+    if (!withLoading) return;
     setVerificaView('loading');
     window.setTimeout(() => {
       setVerificaView((curr) => (curr === 'loading' ? 'result' : curr));
@@ -297,10 +605,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       return;
     }
 
+    let usedTopupPack = false;
     if (!isPaidPlan && dailyRequestsUsed >= freeDailyLimit) {
       if (extraVideoCredits > 0) {
+        usedTopupPack = true;
         setExtraVideoCredits((c) => c - 1);
-        showToast(`Usato 1 video dal pacchetto ricarica (residui: ${extraVideoCredits - 1})`);
+        showToast(`Usato 1 video dal pacchetto ricarica (livello Cittadino 6 min • residui: ${extraVideoCredits - 1})`);
       } else {
         setLimitWarningVisible(true);
         return;
@@ -312,17 +622,81 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setLimitWarningVisible(false);
     const isUrl = /(http|www\.|instagram|tiktok|youtu\.?be|x\.com|reel)/i.test(val);
     if (isUrl) {
-      openVerification('reel-lavoro-bilancio', true);
+      // Il pulsante rapido demo "Prova su un Reel vero" resta istantaneo per l'onboarding
+      if (val.includes('Cx92kL8pQ1a')) {
+        setVerifyStep(0);
+        setVerifyStepLabel('');
+        setVerifyError(null);
+        openVerification('reel-lavoro-bilancio', true);
+        return;
+      }
+
+      // Video/Reel reale: invia a Backend -> Cloud Tasks -> polifact-worker + SSE live!
+      verifyStreamCloseRef.current?.();
+      setVerifyError(null);
+      setVerifyStep(1);
+      const effectiveTier =
+        user.plan === 'pro'
+          ? 'pro'
+          : user.plan === 'cittadino' || usedTopupPack || extraVideoCredits > 0
+          ? 'cittadino'
+          : 'free';
+      const maxMin = effectiveTier === 'pro' ? 15 : effectiveTier === 'cittadino' ? 6 : 3;
+      setVerifyStepLabel(`Invio link alla pipeline (fino a ${maxMin} min)…`);
+      setActiveTab('verifica');
+      setVerificaView('loading');
+
+      startVideoVerificationLive(val, {
+        planHint: effectiveTier,
+        usingPack: usedTopupPack || (!isPaidPlan && extraVideoCredits > 0),
+      })
+        .then((res) => {
+          if (res.cached && res.data && Array.isArray(res.data.claims) && res.data.claims.length > 0) {
+            setVerifications((prev) => ({ ...prev, [res.data!.id]: res.data! }));
+            showToast('Video già in archivio (0s)');
+            openVerification(res.data.id, false);
+            return;
+          }
+          if (res.status === 'failed') {
+            setVerifyError(
+              res.detail ||
+                'Il worker di analisi video non è ancora attivo sul server. Completa il Passo 6.3.'
+            );
+            return;
+          }
+          verifyStreamCloseRef.current = subscribeVerificationStream(res.verification_id, {
+            onStep: (st, label) => {
+              setVerifyStep(st);
+              setVerifyStepLabel(label);
+            },
+            onDone: (item) => {
+              setVerifications((prev) => ({ ...prev, [item.id]: item }));
+              openVerification(item.id, false);
+            },
+            onError: (msg) => {
+              setVerifyError(msg);
+            },
+          });
+        })
+        .catch((err) => {
+          if (err instanceof ApiLimitError) {
+            setVerificaView('home');
+            setLimitWarningVisible(true);
+            return;
+          }
+          setVerifyError(
+            'Impossibile avviare la verifica di questo link in questo momento. Riprova o scrivi la frase detta nel video.'
+          );
+        });
     } else {
       setQaFollowUps([]);
-      setActiveTab('verifica');
       setCurrentQa({
         question: val,
         badge: 'Verifica in corso su fonti ufficiali…',
         points: ['Sto consultando i dati ufficiali Eurostat e ISTAT per prepararti la risposta...'],
         deepLinks: [],
       });
-      setVerificaView('qa');
+      commitNavigation({ activeTab: 'verifica', verificaView: 'qa' });
 
       askQuestionLive(val)
         .then((liveAnswer) => {
@@ -341,19 +715,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const handleDeepLink = (dl: DeepLinkItem) => {
     if (dl.type === 'gov' && dl.govId) {
-      setActiveTab('governi');
-      setGoverniView('detail');
-      setSelectedGovId(dl.govId);
+      commitNavigation({ activeTab: 'governi', governiView: 'detail', selectedGovId: dl.govId });
     } else if (dl.type === 'law' && dl.govId && dl.lawId) {
-      setActiveTab('governi');
-      setGoverniView('detail');
-      setSelectedGovId(dl.govId);
       setHighlightLawId(dl.lawId);
+      commitNavigation({ activeTab: 'governi', governiView: 'detail', selectedGovId: dl.govId });
     } else if (dl.type === 'compare' && dl.govA && dl.govB) {
-      setActiveTab('governi');
-      setGoverniView('compare');
-      setCompareGovA(dl.govA);
-      setCompareGovB(dl.govB);
+      commitNavigation({
+        activeTab: 'governi',
+        governiView: 'compare',
+        compareGovA: dl.govA,
+        compareGovB: dl.govB,
+      });
     } else if (dl.type === 'politician' && dl.politicianId) {
       openPolitician(dl.politicianId);
     }
@@ -376,7 +748,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         .filter(Boolean)
         .join('\n');
     } else if (mode === 'reel') {
-      const v = VERIFICATIONS[contextId];
+      const v = verifications[contextId] || VERIFICATIONS[contextId];
       if (v) {
         pageTopic = `Video verificato di ${v.politicianName}: ${v.title}. Affermazioni: ${v.claims
           .map((c) => `${c.quote} -> ${c.simpleExplanation}`)
@@ -418,9 +790,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const openPolitician = (id: string) => {
-    setActiveTab('politici');
-    setPoliticiView('detail');
-    setCurrentPoliticianId(id);
+    commitNavigation({
+      activeTab: 'politici',
+      politiciView: 'detail',
+      currentPoliticianId: id,
+    });
   };
 
   const rememberPoliticians = (items: PoliticianListItem[]) => {
@@ -444,14 +818,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const openTopicDossier = (topicId: string) => {
-    setCurrentTopicId(topicId);
     setActiveHomeTopic(topicId);
-    setActiveTab('verifica');
-    setVerificaView('topic');
+    commitNavigation({
+      activeTab: 'verifica',
+      verificaView: 'topic',
+      currentTopicId: topicId,
+    });
   };
 
   const closeTopicDossier = () => {
-    setVerificaView('home');
+    commitNavigation({ activeTab: 'verifica', verificaView: 'home' });
   };
 
   const updateGovernment = (gov: Government) => {
@@ -474,10 +850,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setCustomUserCreatedTopics((prev) => ({ ...prev, [topic.id]: topic }));
     setCustomTopics((prev) => (prev.includes(topic.id) ? prev : [...prev, topic.id]));
     setActiveHomeTopic(topic.id);
-    setCurrentTopicId(topic.id);
-    setActiveTab('verifica');
-    setVerificaView('topic');
     setActiveModal(null);
+    commitNavigation({
+      activeTab: 'verifica',
+      verificaView: 'topic',
+      currentTopicId: topic.id,
+    });
     showToast(`Dossier Pro "${topic.name}" creato!`);
   };
 
@@ -542,6 +920,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       value={{
         activeTab,
         previousTab,
+        canGoBack,
+        backLabel,
+        previousNavTab,
+        goBack,
         readingMode,
         isSimple,
         isPaidPlan,
@@ -553,6 +935,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         extraVideoCredits,
         limitWarningVisible,
         setLimitWarningVisible,
+        verifications,
+        verifyStep,
+        verifyStepLabel,
+        verifyError,
         verificaView,
         currentVerificationId,
         currentQa,

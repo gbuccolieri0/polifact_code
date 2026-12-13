@@ -36,9 +36,10 @@ export const VerifyHomePage: React.FC = () => {
     setActiveHomeTopic,
     openTopicDossier,
     openVerification,
+    verifications,
   } = useApp();
 
-  const feedItems = Object.values(VERIFICATIONS);
+  const feedItems = Object.values(verifications);
   const allTopics = { ...topicsCatalog, ...customUserCreatedTopics };
   const activeTopicsList = isPaidPlan
     ? customTopics.map((id) => allTopics[id]).filter(Boolean)
@@ -371,20 +372,50 @@ export const VerifyHomePage: React.FC = () => {
 };
 
 export const VerifyLoadingPage: React.FC = () => {
-  const [step, setStep] = useState(0);
+  const { verifyStep, verifyStepLabel, verifyError, switchTab } = useApp();
+  const [simStep, setSimStep] = useState(0);
   const steps = [
-    'Ascolto del video e trascrizione',
-    'Riconoscimento di chi parla',
+    'Acquisizione audio e frame chiave del video',
+    'Riconoscimento di chi parla e trascrizione',
     'Controllo delle frasi sui documenti ufficiali',
     'Preparazione della sintesi chiara con fonti',
   ];
 
+  const isLive = verifyStep > 0 || Boolean(verifyError);
+  const activeStep = isLive ? verifyStep : simStep;
+
   useEffect(() => {
+    if (isLive) return;
     const timers = steps.map((_, idx) =>
-      window.setTimeout(() => setStep(idx + 1), 420 * (idx + 1))
+      window.setTimeout(() => setSimStep(idx + 1), 420 * (idx + 1))
     );
     return () => timers.forEach(clearTimeout);
-  }, []);
+  }, [isLive]);
+
+  if (verifyError) {
+    return (
+      <div className="animate-view px-5 pt-12 pb-8 flex flex-col justify-center min-h-[75%]">
+        <div className="bg-white rounded-2xl border border-amber-300/80 p-5 shadow-sm space-y-3">
+          <div className="flex items-start gap-2.5">
+            <AlertCircle className="w-5 h-5 text-amber-700 shrink-0 mt-0.5" />
+            <div>
+              <h2 className="font-serif text-[17px] font-semibold text-ink">
+                Video non analizzabile automaticamente
+              </h2>
+              <p className="text-[12.5px] text-muted mt-1 leading-relaxed">{verifyError}</p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => switchTab('verifica', true)}
+            className="w-full py-2.5 rounded-xl bg-slateInst text-white text-[12.5px] font-semibold"
+          >
+            Torna alla Home
+          </button>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="animate-view px-5 pt-12 pb-8 flex flex-col justify-center min-h-[75%]">
@@ -395,18 +426,20 @@ export const VerifyLoadingPage: React.FC = () => {
           </div>
           <div>
             <h2 className="font-serif text-[17px] font-semibold text-ink">Verifica in corso…</h2>
-            <p className="text-[11px] text-muted">Confronto con ISTAT, MEF e Normattiva</p>
+            <p className="text-[11px] text-muted">
+              {verifyStepLabel || 'Confronto con ISTAT, MEF e Normattiva'}
+            </p>
           </div>
         </div>
         <div className="w-full h-1.5 bg-hairline rounded-full overflow-hidden mb-5">
           <div
             className="h-full bg-tealInst transition-all duration-300 rounded-full"
-            style={{ width: `${Math.max(12, step * 25)}%` }}
+            style={{ width: `${Math.max(12, activeStep * 25)}%` }}
           />
         </div>
         <div className="space-y-3">
           {steps.map((s, idx) => {
-            const done = step > idx;
+            const done = activeStep > idx;
             return (
               <div
                 key={s}
@@ -429,17 +462,25 @@ export const VerifyLoadingPage: React.FC = () => {
 
 export const VerificationResultPage: React.FC = () => {
   const {
+    verifications,
     currentVerificationId,
     switchTab,
+    canGoBack,
+    backLabel,
+    goBack,
     savedVerifications,
     toggleSaveVerification,
     openPolitician,
+    openProfilePage,
+    submitFollowUp,
+    followUpLoading,
     isSimple,
     setReadingMode,
     setActiveModal,
   } = useApp();
 
-  const item = VERIFICATIONS[currentVerificationId];
+  const item = verifications[currentVerificationId] || VERIFICATIONS[currentVerificationId];
+  if (!item) return <VerifyHomePage />;
   const isSaved = savedVerifications.includes(item.id);
   const carouselRef = useRef<HTMLDivElement>(null);
   const [slideIdx, setSlideIdx] = useState(0);
@@ -462,11 +503,11 @@ export const VerificationResultPage: React.FC = () => {
       <div className="sticky top-0 z-20 bg-paper/95 backdrop-blur border-b border-hairline px-4 py-3 flex items-center justify-between">
         <button
           type="button"
-          onClick={() => switchTab('verifica', true)}
-          className="flex items-center gap-1 text-[13px] font-medium text-slateInst"
+          onClick={() => goBack(() => switchTab('verifica', true))}
+          className="flex items-center gap-1 text-[13px] font-medium text-slateInst max-w-[115px]"
         >
-          <ChevronLeft className="w-4 h-4" />
-          Home
+          <ChevronLeft className="w-4 h-4 shrink-0" />
+          <span className="truncate">{canGoBack && backLabel ? backLabel : 'Home'}</span>
         </button>
         <ReadingModeSwitch />
         <button
@@ -488,7 +529,8 @@ export const VerificationResultPage: React.FC = () => {
                   {item.platform}
                 </span>
                 <span className="text-[10px] font-mono text-white/85">
-                  {item.duration} • {item.date}
+                  {item.duration && item.duration !== '01:00' ? `${item.duration} • ` : ''}
+                  {item.date}
                 </span>
               </div>
               <p className="text-[12px] text-white/90 truncate">{item.thumbLabel}</p>
@@ -500,17 +542,71 @@ export const VerificationResultPage: React.FC = () => {
           <div className="px-3.5 py-2 flex items-center justify-between gap-2">
             <button
               type="button"
-              onClick={() => openPolitician(item.politicianId)}
-              className="text-[13px] font-semibold text-ink hover:text-slateInst flex items-center gap-1"
+              disabled={!item.politicianId}
+              onClick={() => item.politicianId && openPolitician(item.politicianId)}
+              className="text-[13px] font-semibold text-ink hover:text-slateInst flex items-center gap-1 disabled:hover:text-ink"
             >
               {item.politicianName}
-              <ChevronRight className="w-3.5 h-3.5 text-muted" />
+              {item.politicianId && <ChevronRight className="w-3.5 h-3.5 text-muted" />}
             </button>
             <span className="text-[10px] text-tealInst font-medium truncate">
               {item.recognitionMethod}
             </span>
           </div>
+
+          {/* Indicatore trasparente di copertura: audio integrale, parziale o solo metadati */}
+          {item.coverageLabel && (
+            <div className="px-3.5 py-1.5 bg-paper/80 border-t border-hairline/70 flex items-center gap-1.5 text-[10.5px]">
+              <span
+                className={`w-2 h-2 rounded-full shrink-0 ${
+                  item.analysisMode === 'audio_full'
+                    ? 'bg-tealInst'
+                    : item.analysisMode === 'audio_partial'
+                    ? 'bg-amber-500'
+                    : 'bg-slateInst/60'
+                }`}
+              />
+              <span className="text-muted font-medium leading-tight">{item.coverageLabel}</span>
+            </div>
+          )}
         </div>
+
+        {/* Avviso trasparente se il video supera il limite di minuti del piano utente */}
+        {item.truncatedByPlan && item.truncationNotice && (
+          <div className="mt-2.5 rounded-2xl bg-[#FEF3C7]/75 border border-amber-300/90 p-3">
+            <div className="flex items-start gap-2">
+              <AlertCircle className="w-4 h-4 text-amber-800 shrink-0 mt-0.5" />
+              <div className="flex-1 min-w-0">
+                <p className="text-[11.5px] font-semibold text-amber-950">
+                  Video più lungo del limite del tuo piano
+                </p>
+                <p className="text-[11px] text-amber-900/95 mt-0.5 leading-snug">
+                  {item.truncationNotice}
+                </p>
+                <div className="flex flex-wrap items-center gap-1.5 mt-2">
+                  {item.planTierApplied === 'free' && (
+                    <button
+                      type="button"
+                      onClick={() => setActiveModal({ type: 'topup' })}
+                      className="px-2.5 py-1 rounded-lg bg-tealInst text-white text-[10.5px] font-semibold"
+                    >
+                      Ricarica video (6 min)
+                    </button>
+                  )}
+                  {item.planTierApplied !== 'pro' && (
+                    <button
+                      type="button"
+                      onClick={openProfilePage}
+                      className="px-2.5 py-1 rounded-lg bg-slateInst text-white text-[10.5px] font-semibold"
+                    >
+                      Piani fino a 15 min
+                    </button>
+                  )}
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
       </div>
 
       {/* Controlli Carosello */}
@@ -709,18 +805,53 @@ export const VerificationResultPage: React.FC = () => {
         ))}
       </div>
 
-      <FollowUpChat
-        mode="reel"
-        contextId={item.id}
-        suggestions={['Fai un esempio pratico', 'Chi ha introdotto questa legge?']}
-        className="px-4 mt-5"
-      />
+      {/* Argomenti di approfondimento suggeriti per il video (identici alla pagina Q&A!) */}
+      {(() => {
+        const videoTopics =
+          item.followUpTopics && item.followUpTopics.length > 0
+            ? item.followUpTopics
+            : item.claims
+                .slice(0, 3)
+                .map((c) => `Dettagli su: ${c.quote.replace(/[«»"]/g, '').slice(0, 52)}…`);
+        if (videoTopics.length === 0) return null;
+        return (
+          <section className="px-4 mt-5 mb-3.5">
+            <p className="text-[11px] font-semibold uppercase tracking-wider text-tealInst mb-2">
+              Su quale argomento vuoi approfondire?
+            </p>
+            <div className="flex flex-wrap gap-1.5">
+              {videoTopics.map((topic) => (
+                <button
+                  key={topic}
+                  type="button"
+                  disabled={followUpLoading}
+                  onClick={() => submitFollowUp('reel', item.id, `Approfondisci: ${topic}`)}
+                  className="text-left text-[11.5px] font-medium text-slateInst bg-white hover:bg-[#1E3A5F]/[0.06] border border-slateInst/25 rounded-xl px-3 py-2 transition shadow-2xs disabled:opacity-60"
+                >
+                  {topic} →
+                </button>
+              ))}
+            </div>
+          </section>
+        );
+      })()}
+
+      <FollowUpChat mode="reel" contextId={item.id} className="px-4 mt-2" />
     </div>
   );
 };
 
 export const QaResultPage: React.FC = () => {
-  const { currentQa, switchTab, handleDeepLink, submitFollowUp, followUpLoading } = useApp();
+  const {
+    currentQa,
+    switchTab,
+    canGoBack,
+    backLabel,
+    goBack,
+    handleDeepLink,
+    submitFollowUp,
+    followUpLoading,
+  } = useApp();
   if (!currentQa) return <VerifyHomePage />;
 
   return (
@@ -728,11 +859,11 @@ export const QaResultPage: React.FC = () => {
       <div className="sticky top-0 z-20 bg-paper/95 backdrop-blur border-b border-hairline px-4 py-3 flex items-center justify-between">
         <button
           type="button"
-          onClick={() => switchTab('verifica', true)}
-          className="flex items-center gap-1 text-[13px] font-medium text-slateInst"
+          onClick={() => goBack(() => switchTab('verifica', true))}
+          className="flex items-center gap-1 text-[13px] font-medium text-slateInst max-w-[130px]"
         >
-          <ChevronLeft className="w-4 h-4" />
-          Nuova ricerca
+          <ChevronLeft className="w-4 h-4 shrink-0" />
+          <span className="truncate">{canGoBack && backLabel ? backLabel : 'Nuova ricerca'}</span>
         </button>
         <span className="text-[12px] font-semibold text-ink">Risposta Breve</span>
         <span className="w-14" />
@@ -800,16 +931,7 @@ export const QaResultPage: React.FC = () => {
           </section>
         )}
 
-        <FollowUpChat
-          mode="qa"
-          contextId="current-qa"
-          suggestions={
-            currentQa.followUpTopics && currentQa.followUpTopics.length > 0
-              ? ['Fai un esempio pratico', 'Quali proposte invece non sono passate?']
-              : ['Fai un esempio pratico', 'Cosa ha cambiato il governo successivo?']
-          }
-          className="mb-5"
-        />
+        <FollowUpChat mode="qa" contextId="current-qa" className="mb-5" />
 
         {currentQa.deepLinks.length > 0 && (
           <>

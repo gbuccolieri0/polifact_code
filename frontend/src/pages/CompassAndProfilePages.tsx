@@ -7,6 +7,7 @@ import { ProfileAvatarButton } from '../components/CommonUI';
 
 export const CompassPage: React.FC = () => {
   const {
+    verifications,
     savedVerifications,
     followedPoliticians,
     politicianDirectoryCache,
@@ -17,7 +18,9 @@ export const CompassPage: React.FC = () => {
     toggleNotifyComingSoon,
   } = useApp();
 
-  const savedList = savedVerifications.map((id) => VERIFICATIONS[id]).filter(Boolean);
+  const savedList = savedVerifications
+    .map((id) => verifications[id] || VERIFICATIONS[id])
+    .filter(Boolean);
   const followedList = followedPoliticians
     .map((id) => politicianDirectoryCache[id] || POLITICIANS[id])
     .filter(Boolean);
@@ -157,6 +160,9 @@ export const ProfilePage: React.FC = () => {
   const {
     previousTab,
     switchTab,
+    canGoBack,
+    backLabel,
+    goBack,
     user,
     userInitials,
     updateUserProfile,
@@ -177,19 +183,19 @@ export const ProfilePage: React.FC = () => {
       id: 'free',
       name: 'Piano Free',
       price: '€0/mese',
-      desc: 'Archivio illimitato, Schede Governo e verifiche giornaliere base.',
+      desc: 'Video fino a 3 min (fino a 10 punti verificati), archivio 621 Politici e Schede Governo.',
     },
     {
       id: 'cittadino',
       name: 'Piano Cittadino',
       price: '€4,99/mese',
-      desc: '35 video/mese, domande illimitate e Catalogo Sezioni personalizzate.',
+      desc: 'Video fino a 6 min (35/mese), domande illimitate e Dossier Sezioni personalizzati.',
     },
     {
       id: 'pro',
       name: 'Piano Pro',
       price: '€12,99/mese',
-      desc: 'Video illimitati, Builder Sezioni su misura con confronto DB ed export PDF.',
+      desc: 'Video e interviste fino a 15 min (illimitati), Builder Sezioni Pro su DB ufficiale ed export PDF.',
     },
   ];
 
@@ -198,11 +204,11 @@ export const ProfilePage: React.FC = () => {
       <div className="sticky top-0 z-20 bg-paper/95 backdrop-blur border-b border-hairline px-4 py-3 flex items-center justify-between">
         <button
           type="button"
-          onClick={() => switchTab(previousTab || 'verifica', false)}
-          className="flex items-center gap-1 text-[13px] font-medium text-slateInst"
+          onClick={() => goBack(() => switchTab(previousTab || 'verifica', false))}
+          className="flex items-center gap-1 text-[13px] font-medium text-slateInst max-w-[130px]"
         >
-          <ChevronLeft className="w-4 h-4" />
-          Indietro
+          <ChevronLeft className="w-4 h-4 shrink-0" />
+          <span className="truncate">{canGoBack && backLabel ? backLabel : 'Indietro'}</span>
         </button>
         <span className="text-[12.5px] font-semibold text-ink">Profilo & Opzioni</span>
         <span className="w-14" />
@@ -282,7 +288,7 @@ export const ProfilePage: React.FC = () => {
                 Ricariche video (senza abbonamento)
               </h3>
               <p className="text-[11.5px] text-muted mt-0.5">
-                Pacchetti una tantum senza rinnovo mensile.
+                Livello Cittadino (video fino a 6 min, fino a 10 punti) senza rinnovo mensile.
               </p>
             </div>
             <span className="shrink-0 text-[10.5px] font-mono font-semibold text-tealInst bg-tealInst/10 px-2 py-1 rounded-lg">

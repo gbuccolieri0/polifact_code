@@ -5,14 +5,13 @@ import { useApp } from '../context/AppContext';
 interface FollowUpChatProps {
   mode: 'reel' | 'qa';
   contextId: string;
-  suggestions: string[];
+  suggestions?: string[];
   className?: string;
 }
 
 export const FollowUpChat: React.FC<FollowUpChatProps> = ({
   mode,
   contextId,
-  suggestions,
   className = '',
 }) => {
   const {
@@ -44,19 +43,16 @@ export const FollowUpChat: React.FC<FollowUpChatProps> = ({
   return (
     <section id={`followup-${mode}`} className={className}>
       <div className="bg-white rounded-2xl border border-hairline p-3.5 shadow-xs">
-        <div className="flex items-center justify-between mb-1.5">
-          <h3 className="font-serif text-[16px] font-bold text-ink">Continua il discorso</h3>
-          <span className="text-[10px] font-medium text-tealInst bg-tealInst/10 px-2 py-0.5 rounded-full">
-            {thread.length > 0 ? 'Contesto attivo' : 'Fonti ufficiali'}
-          </span>
+        <div className="flex items-center justify-between mb-2.5">
+          <h3 className="font-serif text-[15.5px] font-bold text-ink">Continua il discorso</h3>
+          {thread.length > 0 && (
+            <span className="text-[10px] font-medium text-tealInst bg-tealInst/10 px-2 py-0.5 rounded-full">
+              Contesto attivo
+            </span>
+          )}
         </div>
-        <p className="text-[11.5px] text-muted mb-3">
-          {thread.length > 0
-            ? 'Puoi continuare a fare domande sullo stesso argomento (es. "quali sono i costi?").'
-            : 'Vuoi un esempio concreto o approfondire un passaggio? Chiedi qui.'}
-        </p>
 
-        {thread.length > 0 || pendingFollowUpQuestion ? (
+        {(thread.length > 0 || pendingFollowUpQuestion) && (
           <div className="space-y-2.5 mb-3">
             {thread.map((msg, idx) => (
               <div key={idx} className="space-y-1.5">
@@ -84,20 +80,6 @@ export const FollowUpChat: React.FC<FollowUpChatProps> = ({
               </div>
             )}
           </div>
-        ) : (
-          <div className="flex flex-wrap gap-1.5 mb-3">
-            {suggestions.map((s) => (
-              <button
-                key={s}
-                type="button"
-                disabled={followUpLoading}
-                onClick={() => submitFollowUp(mode, contextId, s)}
-                className="text-left text-[11px] font-medium text-slateInst bg-paper hover:bg-[#1E3A5F]/[0.07] border border-hairline rounded-xl px-2.5 py-1.5 transition disabled:opacity-60"
-              >
-                {s}
-              </button>
-            ))}
-          </div>
         )}
 
         <form
@@ -109,7 +91,11 @@ export const FollowUpChat: React.FC<FollowUpChatProps> = ({
             value={input}
             disabled={followUpLoading}
             onChange={(e) => setInput(e.target.value)}
-            placeholder="Fai un’altra domanda per continuare..."
+            placeholder={
+              thread.length > 0
+                ? 'Chiedi un altro dettaglio (costi, date, norme)...'
+                : 'Scrivi una domanda su questo argomento...'
+            }
             className="w-full bg-transparent text-[12.5px] text-ink placeholder:text-muted/75 focus:outline-none py-1 disabled:opacity-60"
           />
           <button

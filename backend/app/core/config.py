@@ -23,6 +23,12 @@ class Settings(BaseSettings):
     stripe_price_pack_20: str = ""
     frontend_url: str = "https://polifact.web.app"
 
+    # Pipeline Video (Step 6 - Cloud Tasks + polifact-worker)
+    cloud_tasks_location: str = "europe-west1"
+    cloud_tasks_queue: str = "video-verification-queue"
+    worker_url: str = ""
+    worker_invoker_sa: str = "992714687954-compute@developer.gserviceaccount.com"
+
     @property
     def cors_origin_list(self) -> list[str]:
         return [o.strip() for o in self.cors_origins.split(",") if o.strip()]

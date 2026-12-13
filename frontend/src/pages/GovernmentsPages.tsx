@@ -53,6 +53,10 @@ export const GovernmentDetailPage: React.FC = () => {
     selectedGovId,
     setSelectedGovId,
     setGoverniView,
+    canGoBack,
+    backLabel,
+    previousNavTab,
+    goBack,
     isSimple,
     setReadingMode,
     highlightLawId,
@@ -148,6 +152,19 @@ export const GovernmentDetailPage: React.FC = () => {
 
   return (
     <div className="animate-view pb-8">
+      {canGoBack && previousNavTab && previousNavTab !== 'governi' && backLabel && (
+        <div className="sticky top-0 z-20 bg-paper/95 backdrop-blur border-b border-hairline px-4 py-2.5 flex items-center justify-between">
+          <button
+            type="button"
+            onClick={() => goBack()}
+            className="flex items-center gap-1 text-[12.5px] font-semibold text-slateInst"
+          >
+            <ChevronLeft className="w-4 h-4" />
+            Torna a {backLabel}
+          </button>
+          <span className="text-[10.5px] text-muted">{gov.fullName}</span>
+        </div>
+      )}
       <div className="px-4 pt-4 pb-2">
         <div className="flex items-center justify-between gap-2 mb-3">
           <div>
@@ -1056,6 +1073,9 @@ export const GovernmentComparePage: React.FC = () => {
     compareGovB,
     setCompareGovB,
     setGoverniView,
+    canGoBack,
+    backLabel,
+    goBack,
     isSimple,
   } = useApp();
 
@@ -1067,11 +1087,11 @@ export const GovernmentComparePage: React.FC = () => {
       <div className="sticky top-0 z-20 bg-paper/95 backdrop-blur border-b border-hairline px-4 py-3 flex items-center justify-between">
         <button
           type="button"
-          onClick={() => setGoverniView('detail')}
+          onClick={() => goBack(() => setGoverniView('detail'))}
           className="flex items-center gap-1 text-[13px] font-medium text-slateInst"
         >
           <ChevronLeft className="w-4 h-4" />
-          Governi
+          {canGoBack && backLabel ? backLabel : 'Governi'}
         </button>
         <ReadingModeSwitch />
       </div>
