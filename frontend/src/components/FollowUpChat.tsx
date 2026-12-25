@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ArrowRight, Loader2 } from 'lucide-react';
+import { ArrowRight, ExternalLink, Loader2 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 
 interface FollowUpChatProps {
@@ -61,9 +61,27 @@ export const FollowUpChat: React.FC<FollowUpChatProps> = ({
                 </div>
                 <div className="mr-3 bg-paper border border-hairline rounded-2xl rounded-tl-sm px-3 py-2.5 text-[12.5px] text-ink leading-relaxed">
                   <p>{msg.a}</p>
-                  <p className="text-[10px] font-medium text-tealInst mt-1.5 pt-1 border-t border-hairline/70">
-                    Fonte: {msg.source}
-                  </p>
+                  <div className="mt-1.5 pt-1.5 border-t border-hairline/70 space-y-1">
+                    <p className="text-[10px] font-medium text-tealInst">Fonte: {msg.source}</p>
+                    {msg.sourceLinks && msg.sourceLinks.length > 0 && (
+                      <div className="flex flex-wrap gap-1 pt-0.5">
+                        {msg.sourceLinks.map((lnk) => (
+                          <a
+                            key={lnk.url}
+                            href={lnk.url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1 text-[10px] font-medium text-slateInst bg-white hover:bg-slateInst/10 border border-hairline px-2 py-0.5 rounded-full transition max-w-full"
+                          >
+                            <span className="truncate max-w-[165px]">
+                              {lnk.domain || lnk.title}
+                            </span>
+                            <ExternalLink className="w-2.5 h-2.5 shrink-0 text-tealInst" />
+                          </a>
+                        ))}
+                      </div>
+                    )}
+                  </div>
                 </div>
               </div>
             ))}

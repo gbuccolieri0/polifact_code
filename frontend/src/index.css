@@ -66,6 +66,23 @@ body,
   }
 }
 
+/* Allineamento ottico verticale del wordmark serif Newsreader accanto all'icona VC */
+.brand-wordmark {
+  display: inline-block;
+  line-height: 1;
+}
+@supports (text-box-trim: trim-both) {
+  .brand-wordmark {
+    text-box-trim: trim-both;
+    text-box-edge: cap alphabetic;
+  }
+}
+@supports not (text-box-trim: trim-both) {
+  .brand-wordmark {
+    transform: translateY(-1px);
+  }
+}
+
 .no-scrollbar::-webkit-scrollbar {
   display: none;
 }

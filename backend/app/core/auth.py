@@ -14,6 +14,12 @@ class CurrentUser:
     uid: str
     email: str = ""
     name: str = ""
+    is_admin: bool = False
+
+
+def _is_admin_email(email: str) -> bool:
+    settings = get_settings()
+    return bool(email) and email.strip().lower() in settings.admin_email_list
 
 
 def get_current_user(
@@ -23,22 +29,48 @@ def get_current_user(
 
     if creds is None:
         if settings.dev_allow_anonymous:
-            return CurrentUser(uid="dev-user", email="dev@polifact.local", name="Utente Dev")
+            return CurrentUser(
+                uid="dev-user",
+                email="dev@polifact.local",
+                name="Utente Dev",
+                is_admin=True,
+            )
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Token di autenticazione mancante",
+            detail="AUTH_REQUIRED: Effettua l'accesso per utilizzare questa funzione.",
         )
 
     try:
         init_firebase()
         decoded = firebase_auth.verify_id_token(creds.credentials)
+        email = decoded.get("email", "") or ""
         return CurrentUser(
             uid=decoded["uid"],
-            email=decoded.get("email", ""),
-            name=decoded.get("name", ""),
+            email=email,
+            name=decoded.get("name", "") or email.split("@")[0],
+            is_admin=_is_admin_email(email),
         )
     except Exception as exc:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail=f"Token Firebase non valido: {exc}",
         )
+
+
+def get_optional_user(
+    creds: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
+) -> CurrentUser | None:
+    if creds is None:
+        return None
+    try:
+        init_firebase()
+        decoded = firebase_auth.verify_id_token(creds.credentials)
+        email = decoded.get("email", "") or ""
+        return CurrentUser(
+            uid=decoded["uid"],
+            email=email,
+            name=decoded.get("name", "") or email.split("@")[0],
+            is_admin=_is_admin_email(email),
+        )
+    except Exception:
+        return None

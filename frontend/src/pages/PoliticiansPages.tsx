@@ -6,12 +6,14 @@ import {
   Building2,
   ChevronLeft,
   ChevronRight,
+  ExternalLink,
   FileText,
   GitBranch,
   GraduationCap,
   Landmark,
   Loader2,
   MessageSquare,
+  RefreshCw,
   Scale,
   Search,
   Sparkles,
@@ -21,13 +23,19 @@ import { POLITICIANS, VERDICT_META } from '../data/mockData';
 import { useApp } from '../context/AppContext';
 import {
   enrichPoliticianLive,
+  enrichPoliticianVotesLive,
   fetchPoliticianDetailLive,
   fetchPoliticiansLive,
 } from '../services/api';
-import type { InstitutionalRole, Politician, PoliticianListItem } from '../types/polifact';
+import type {
+  InstitutionalRole,
+  Politician,
+  PoliticianDetailTab,
+  PoliticianListItem,
+} from '../types/polifact';
 import { GlossaryTerm, ProfileAvatarButton, ReadingModeSwitch } from '../components/CommonUI';
 
-type DetailTopicTab = 'storia' | 'leggi' | 'voti' | 'verifiche';
+type DetailTopicTab = PoliticianDetailTab;
 
 const PoliticianAvatar: React.FC<{
   name: string;
@@ -102,6 +110,7 @@ export const PoliticiansListPage: React.FC = () => {
   const [query, setQuery] = useState('');
   const [areaFilter, setAreaFilter] = useState<'Tutti' | 'Governo' | 'Opposizione'>('Tutti');
   const [chamberFilter, setChamberFilter] = useState<'Tutte' | 'Camera' | 'Senato'>('Tutte');
+  const [onlyWithVotes, setOnlyWithVotes] = useState<boolean>(false);
 
   const localFallbackList = useMemo<PoliticianListItem[]>(
     () =>
@@ -112,6 +121,7 @@ export const PoliticiansListPage: React.FC = () => {
         role: p.role,
         party: p.party,
         area: p.area,
+        votesCount: p.votesVsWords.length,
         verificationsCount: p.verificationsCount,
       })),
     []
@@ -131,6 +141,7 @@ export const PoliticiansListPage: React.FC = () => {
         q: query,
         area: areaFilter,
         chamber: chamberFilter,
+        has_votes: onlyWithVotes,
         limit: 40,
       })
         .then((res) => {
@@ -146,12 +157,13 @@ export const PoliticiansListPage: React.FC = () => {
           const qLow = query.trim().toLowerCase();
           const filteredLocal = localFallbackList.filter((p) => {
             const matchArea = areaFilter === 'Tutti' || p.area === areaFilter;
+            const matchVotes = !onlyWithVotes || (p.votesCount || 0) > 0;
             const matchQ =
               !qLow ||
               p.name.toLowerCase().includes(qLow) ||
               p.party.toLowerCase().includes(qLow) ||
               p.role.toLowerCase().includes(qLow);
-            return matchArea && matchQ;
+            return matchArea && matchVotes && matchQ;
           });
           setItems(filteredLocal);
           setTotalInDb(localFallbackList.length);
@@ -167,7 +179,7 @@ export const PoliticiansListPage: React.FC = () => {
       cancelled = true;
       window.clearTimeout(timer);
     };
-  }, [query, areaFilter, chamberFilter, localFallbackList]);
+  }, [query, areaFilter, chamberFilter, onlyWithVotes, localFallbackList]);
 
   return (
     <div className="animate-view px-4 pt-4 pb-6">
@@ -239,6 +251,19 @@ export const PoliticiansListPage: React.FC = () => {
             {c === 'Tutte' ? 'Camera + Senato' : c}
           </button>
         ))}
+
+        <button
+          type="button"
+          onClick={() => setOnlyWithVotes((v) => !v)}
+          className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full text-[11.5px] font-semibold border transition ${
+            onlyWithVotes
+              ? 'bg-slateInst text-white border-slateInst'
+              : 'bg-white text-slateInst border-slateInst/30 hover:bg-slateInst/5'
+          }`}
+        >
+          <Scale className="w-3 h-3" />
+          Parole vs. Voti
+        </button>
       </div>
 
       <div className="flex items-center justify-between text-[11px] text-muted mb-3 px-0.5">
@@ -288,6 +313,12 @@ export const PoliticiansListPage: React.FC = () => {
                       {p.partyCount} partiti
                     </span>
                   )}
+                  {(p.votesCount || 0) > 0 && (
+                    <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-tealInst bg-tealInst/10 border border-tealInst/20 px-1.5 py-0.5 rounded-md">
+                      <Scale className="w-2.5 h-2.5" />
+                      {p.votesCount} Parole vs. Voti
+                    </span>
+                  )}
                   {p.verificationsCount > 0 && (
                     <span className="text-[10px] text-muted">{p.verificationsCount} verifiche</span>
                   )}
@@ -310,7 +341,7 @@ export const PoliticiansListPage: React.FC = () => {
                 className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-slateInst text-white text-[12px] font-semibold"
               >
                 <Sparkles className="w-3.5 h-3.5" />
-                Chiedi a PoliFact su «{query.trim()}»
+                Chiedi a VotoChiaro su «{query.trim()}»
               </button>
             )}
           </div>
@@ -326,7 +357,7 @@ export const PoliticiansListPage: React.FC = () => {
               onClick={() => submitUniversalInput(`Cosa ha fatto in politica ${query.trim()}?`)}
               className="text-[11.5px] font-semibold text-slateInst shrink-0 inline-flex items-center gap-1"
             >
-              Chiedi a PoliFact <ArrowRight className="w-3.5 h-3.5" />
+              Chiedi a VotoChiaro <ArrowRight className="w-3.5 h-3.5" />
             </button>
           </div>
         )}
@@ -338,6 +369,7 @@ export const PoliticiansListPage: React.FC = () => {
 export const PoliticianDetailPage: React.FC = () => {
   const {
     currentPoliticianId,
+    politicianInitialTab,
     setPoliticiView,
     canGoBack,
     backLabel,
@@ -360,14 +392,15 @@ export const PoliticianDetailPage: React.FC = () => {
       : null
   );
   const [loadingDetail, setLoadingDetail] = useState<boolean>(true);
-  const [activeTopic, setActiveTopic] = useState<DetailTopicTab>('storia');
+  const [activeTopic, setActiveTopic] = useState<DetailTopicTab>(politicianInitialTab || 'voti');
   const [showAllRoles, setShowAllRoles] = useState<boolean>(false);
   const [enrichingBills, setEnrichingBills] = useState<boolean>(false);
+  const [enrichingVotes, setEnrichingVotes] = useState<boolean>(false);
 
   useEffect(() => {
     if (!currentPoliticianId) return;
     let cancelled = false;
-    setActiveTopic('storia');
+    setActiveTopic(politicianInitialTab || 'voti');
     setShowAllRoles(false);
 
     // Mostra subito anteprima locale o dalla cache lista mentre carica il documento completo
@@ -426,7 +459,7 @@ export const PoliticianDetailPage: React.FC = () => {
     return () => {
       cancelled = true;
     };
-  }, [currentPoliticianId]);
+  }, [currentPoliticianId, politicianInitialTab]);
 
   if (!currentPoliticianId) {
     return <PoliticiansListPage />;
@@ -491,7 +524,31 @@ export const PoliticianDetailPage: React.FC = () => {
       .finally(() => setEnrichingBills(false));
   };
 
+  const handleEnrichVotes = (force = false) => {
+    if (enrichingVotes) return;
+    setEnrichingVotes(true);
+    enrichPoliticianVotesLive(p.id, force)
+      .then((updated) => {
+        setPolitician(updated);
+        if ((updated.votesVsWords || []).length > 0) {
+          showToast(`Trovati ${updated.votesVsWords.length} confronti Parole vs. Voti`);
+        } else {
+          showToast('Nessun confronto voto-dichiarazione documentato trovato per questo parlamentare');
+        }
+      })
+      .catch(() => {
+        showToast('Impossibile interrogare Camera/Senato in questo momento');
+      })
+      .finally(() => setEnrichingVotes(false));
+  };
+
   const topicTabs: { id: DetailTopicTab; label: string; count?: number; icon: React.ReactNode }[] = [
+    {
+      id: 'voti',
+      label: 'Parole vs. Voti',
+      count: votesVsWords.length || undefined,
+      icon: <Scale className="w-3.5 h-3.5" />,
+    },
     {
       id: 'storia',
       label: 'Partiti e storia',
@@ -503,12 +560,6 @@ export const PoliticianDetailPage: React.FC = () => {
       label: 'Leggi proposte',
       count: proposedBills.length || undefined,
       icon: <FileText className="w-3.5 h-3.5" />,
-    },
-    {
-      id: 'voti',
-      label: 'Parole vs. Voti',
-      count: votesVsWords.length || undefined,
-      icon: <Scale className="w-3.5 h-3.5" />,
     },
     {
       id: 'verifiche',
@@ -958,6 +1009,20 @@ export const PoliticianDetailPage: React.FC = () => {
                       </span>
                     )}
                   </p>
+                  <div className="mt-2.5 pt-2 border-t border-hairline/70 flex items-center justify-between gap-2 text-[10.5px]">
+                    <span className="font-mono text-muted truncate">{vw.voteAct}</span>
+                    {vw.sourceUrl && (
+                      <a
+                        href={vw.sourceUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 font-semibold text-tealInst hover:underline shrink-0"
+                      >
+                        Apri atto ufficiale
+                        <ExternalLink className="w-3 h-3" />
+                      </a>
+                    )}
+                  </div>
                 </div>
               ))
             ) : (
@@ -965,21 +1030,45 @@ export const PoliticianDetailPage: React.FC = () => {
                 <Scale className="w-7 h-7 text-slateInst/70 mx-auto" />
                 <div>
                   <h4 className="font-serif text-[15px] font-semibold text-ink">
-                    Nessun confronto video-voto ancora archiviato
+                    Confronti Parole vs. Voti da caricare
                   </h4>
                   <p className="text-[12px] text-muted mt-1 leading-relaxed">
-                    Quando verifichi un Reel o un video di {p.name}, il confronto tra le sue
-                    dichiarazioni e i voti in Aula apparirà automaticamente in questa sezione.
+                    Consultiamo gli atti ufficiali di Camera, Senato e Normattiva per verificare
+                    come ha votato <strong>{p.name}</strong> rispetto alle sue dichiarazioni
+                    pubbliche e salviamo il confronto qui per tutti.
                   </p>
                 </div>
                 <button
                   type="button"
-                  onClick={() => switchTab('verifica', true)}
-                  className="px-4 py-2 rounded-xl bg-slateInst text-white text-[12px] font-semibold"
+                  disabled={enrichingVotes}
+                  onClick={() => handleEnrichVotes(false)}
+                  className="w-full py-2.5 px-4 rounded-xl bg-slateInst text-white text-[12.5px] font-semibold inline-flex items-center justify-center gap-2 disabled:opacity-70"
                 >
-                  Verifica un video di {p.name.split(' ')[0]}
+                  {enrichingVotes ? (
+                    <>
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                      Consultazione atti Camera/Senato…
+                    </>
+                  ) : (
+                    <>
+                      <Sparkles className="w-4 h-4" />
+                      Cerca confronti Parole vs. Voti
+                    </>
+                  )}
                 </button>
               </div>
+            )}
+
+            {votesVsWords.length > 0 && (
+              <button
+                type="button"
+                disabled={enrichingVotes}
+                onClick={() => handleEnrichVotes(true)}
+                className="w-full py-2 px-3 rounded-xl bg-white border border-hairline hover:border-slateInst/40 text-[11.5px] font-semibold text-slateInst inline-flex items-center justify-center gap-1.5 disabled:opacity-60"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${enrichingVotes ? 'animate-spin' : ''}`} />
+                {enrichingVotes ? 'Ricerca nuovi atti…' : 'Aggiorna confronti da Camera/Senato'}
+              </button>
             )}
           </div>
         )}

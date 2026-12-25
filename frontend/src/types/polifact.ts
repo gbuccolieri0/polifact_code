@@ -30,11 +30,26 @@ export interface TopicGovAction {
   action: string;
 }
 
+export interface SourceLink {
+  title: string;
+  url: string;
+  domain?: string;
+  official?: boolean;
+}
+
+export interface OffTopicNotice {
+  title: string;
+  reason: string;
+  creditRefunded: boolean;
+  refundNote?: string;
+}
+
 export interface CustomTopic {
   id: string;
   category: string;
   name: string;
   source: string;
+  sourceUrl?: string;
   desc: string;
   simpleText: string;
   trendNote?: string;
@@ -60,6 +75,8 @@ export interface ClaimSource {
   date: string;
   code: string;
   excerpt: string;
+  url?: string;
+  domain?: string;
 }
 
 export interface Claim {
@@ -105,8 +122,11 @@ export interface VerificationItem {
   truncatedByPlan?: boolean;
   truncationNotice?: string;
   followUpTopics?: string[];
+  sourceLinks?: SourceLink[];
   claims: Claim[];
 }
+
+export type PoliticianDetailTab = 'voti' | 'storia' | 'leggi' | 'verifiche';
 
 export interface VoteVsWord {
   topic: string;
@@ -120,6 +140,7 @@ export interface VoteVsWord {
   simpleNote: string;
   techNote: string;
   glossaryKey?: string;
+  sourceUrl?: string;
 }
 
 export interface PoliticianHistoryItem {
@@ -160,6 +181,7 @@ export interface PoliticianListItem {
   photoUrl?: string | null;
   changedParty?: boolean;
   partyCount?: number;
+  votesCount?: number;
   verificationsCount: number;
 }
 
@@ -322,6 +344,13 @@ export interface DeepLinkItem {
   sub: string;
 }
 
+export interface GuestTrialInfo {
+  videosUsed: number;
+  videosLimit: number;
+  qaUsed: number;
+  qaLimit: number;
+}
+
 export interface QaAnswer {
   question: string;
   badge: string;
@@ -329,6 +358,8 @@ export interface QaAnswer {
   points: string[];
   followUpTopics?: string[];
   sourcesUsed?: string[];
+  sourceLinks?: SourceLink[];
+  guestTrial?: GuestTrialInfo;
   fromCache?: boolean;
   deepLinks: DeepLinkItem[];
 }
@@ -337,6 +368,14 @@ export interface FollowUpMessage {
   q: string;
   a: string;
   source: string;
+  sourceLinks?: SourceLink[];
+}
+
+export interface UsageSummary {
+  todayPct: number;
+  weeklyPct: number;
+  videosMonthPct: number;
+  qaMonthPct: number;
 }
 
 export interface UserProfile {

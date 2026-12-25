@@ -1,9 +1,26 @@
 import React from 'react';
+import { User } from 'lucide-react';
 import { GLOSSARY } from '../data/mockData';
 import { useApp } from '../context/AppContext';
 
 export const ProfileAvatarButton: React.FC = () => {
-  const { openProfilePage, isPaidPlan, userInitials } = useApp();
+  const { isAuthenticated, openAuthModal, openProfilePage, isPaidPlan, isAdmin, userInitials } =
+    useApp();
+
+  if (!isAuthenticated) {
+    return (
+      <button
+        type="button"
+        onClick={() => openAuthModal('login')}
+        aria-label="Accedi o crea account"
+        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white border-2 border-slateInst text-slateInst text-[12px] font-semibold shadow-xs hover:bg-slateInst/5 transition shrink-0"
+      >
+        <User className="w-3.5 h-3.5" />
+        Accedi
+      </button>
+    );
+  }
+
   return (
     <button
       type="button"
@@ -14,7 +31,7 @@ export const ProfileAvatarButton: React.FC = () => {
       {userInitials}
       <span
         className={`absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded-full border-2 border-paper ${
-          isPaidPlan ? 'bg-tealInst' : 'bg-slateInst'
+          isAdmin ? 'bg-amber-500' : isPaidPlan ? 'bg-tealInst' : 'bg-slateInst'
         }`}
       />
     </button>

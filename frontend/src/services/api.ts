@@ -1,12 +1,16 @@
 import { CUSTOM_TOPICS_CATALOG, GOVERNMENTS, OPPOSITION_PLANS, POLITICIANS } from '../data/mockData';
+import { getIdTokenOrNull } from './firebase';
 import type {
   CustomTopic,
   FollowUpMessage,
   Government,
+  GuestTrialInfo,
+  OffTopicNotice,
   OppositionPartyPlan,
   Politician,
   PoliticiansListResponse,
   QaAnswer,
+  UsageSummary,
   VerificationItem,
 } from '../types/polifact';
 
@@ -14,10 +18,52 @@ const API_BASE_URL = (
   import.meta.env.VITE_API_BASE_URL || 'https://polifact-api-992714687954.europe-west8.run.app'
 ).replace(/\/$/, '');
 
+const GUEST_ID_STORAGE_KEY = 'polifact_guest_id';
+
+export function getOrCreateGuestId(): string {
+  try {
+    const existing = window.localStorage.getItem(GUEST_ID_STORAGE_KEY);
+    if (existing && existing.length >= 8) return existing;
+    const rand =
+      typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+        ? crypto.randomUUID().replace(/-/g, '')
+        : `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 12)}`;
+    const next = `pf_${rand.slice(0, 24)}`;
+    window.localStorage.setItem(GUEST_ID_STORAGE_KEY, next);
+    return next;
+  } catch {
+    return 'pf_guest_fallback';
+  }
+}
+
 export class ApiLimitError extends Error {
-  constructor(message = 'LIMIT_REACHED') {
+  code: string;
+  userMessage?: string;
+
+  constructor(message = 'LIMIT_REACHED', opts?: { code?: string; userMessage?: string }) {
     super(message);
     this.name = 'ApiLimitError';
+    this.code = opts?.code || 'LIMIT_REACHED';
+    this.userMessage = opts?.userMessage;
+  }
+}
+
+export class ApiAuthError extends Error {
+  code: string;
+  kind?: 'video' | 'qa';
+  userMessage?: string;
+  guestTrial?: GuestTrialInfo;
+
+  constructor(
+    message = 'AUTH_REQUIRED',
+    opts?: { code?: string; kind?: 'video' | 'qa'; userMessage?: string; guestTrial?: GuestTrialInfo }
+  ) {
+    super(message);
+    this.name = 'ApiAuthError';
+    this.code = opts?.code || 'AUTH_REQUIRED';
+    this.kind = opts?.kind;
+    this.userMessage = opts?.userMessage;
+    this.guestTrial = opts?.guestTrial;
   }
 }
 
@@ -29,15 +75,66 @@ export class ApiNotFoundError extends Error {
 }
 
 async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
+  const idToken = await getIdTokenOrNull();
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+    ...((init?.headers as Record<string, string>) || {}),
+  };
+  if (idToken) {
+    headers.Authorization = `Bearer ${idToken}`;
+  } else {
+    headers['X-Guest-Id'] = getOrCreateGuestId();
+  }
   const res = await fetch(`${API_BASE_URL}${path}`, {
     ...init,
-    headers: {
-      'Content-Type': 'application/json',
-      ...(init?.headers || {}),
-    },
+    headers,
   });
+  if (res.status === 401) {
+    let code = 'AUTH_REQUIRED';
+    let kind: 'video' | 'qa' | undefined;
+    let userMessage: string | undefined;
+    let guestTrial: GuestTrialInfo | undefined;
+    try {
+      const body = (await res.json()) as {
+        detail?:
+          | string
+          | {
+              code?: string;
+              kind?: 'video' | 'qa';
+              message?: string;
+              guestTrial?: GuestTrialInfo;
+            };
+      };
+      if (body?.detail && typeof body.detail === 'object') {
+        code = body.detail.code || code;
+        kind = body.detail.kind;
+        userMessage = body.detail.message;
+        guestTrial = body.detail.guestTrial;
+      } else if (typeof body?.detail === 'string') {
+        userMessage = body.detail;
+      }
+    } catch {
+      // ignore parse error
+    }
+    throw new ApiAuthError(code, { code, kind, userMessage, guestTrial });
+  }
   if (res.status === 429) {
-    throw new ApiLimitError('LIMIT_REACHED');
+    let code = 'LIMIT_REACHED';
+    let userMessage: string | undefined;
+    try {
+      const body = (await res.json()) as {
+        detail?: string | { code?: string; message?: string };
+      };
+      if (body?.detail && typeof body.detail === 'object') {
+        code = body.detail.code || code;
+        userMessage = body.detail.message;
+      } else if (typeof body?.detail === 'string') {
+        userMessage = body.detail;
+      }
+    } catch {
+      // ignore
+    }
+    throw new ApiLimitError(code, { code, userMessage });
   }
   if (res.status === 404) {
     let detail = 'DATA_NOT_AVAILABLE';
@@ -154,7 +251,8 @@ function mergeTopicWithLocal(id: string, item: Partial<CustomTopic>): CustomTopi
     id: item.id || base?.id || id,
     category: item.category || base?.category || 'Sezione',
     name: item.name || base?.name || id,
-    source: item.source || base?.source || 'ISTAT • Eurostat',
+    source: item.source || base?.source || 'ISTAT • INPS • Eurostat',
+    sourceUrl: item.sourceUrl || base?.sourceUrl,
     desc: item.desc || base?.desc || '',
     simpleText: item.simpleText || base?.simpleText || '',
     trendNote: item.trendNote || base?.trendNote,
@@ -214,8 +312,8 @@ export async function sendFollowUpLive(
   question: string,
   pageTopic = '',
   history: { q: string; a: string }[] = []
-): Promise<Omit<FollowUpMessage, 'q'>> {
-  return apiFetch<Omit<FollowUpMessage, 'q'>>('/api/v1/followup', {
+): Promise<Omit<FollowUpMessage, 'q'> & { guestTrial?: GuestTrialInfo }> {
+  return apiFetch<Omit<FollowUpMessage, 'q'> & { guestTrial?: GuestTrialInfo }>('/api/v1/followup', {
     method: 'POST',
     body: JSON.stringify({
       mode,
@@ -231,12 +329,14 @@ export async function fetchPoliticiansLive(params?: {
   q?: string;
   area?: string;
   chamber?: string;
+  has_votes?: boolean;
   limit?: number;
 }): Promise<PoliticiansListResponse> {
   const qs = new URLSearchParams();
   if (params?.q?.trim()) qs.set('q', params.q.trim());
   if (params?.area && params.area !== 'Tutti') qs.set('area', params.area);
   if (params?.chamber && params.chamber !== 'Tutte') qs.set('chamber', params.chamber);
+  if (params?.has_votes) qs.set('has_votes', 'true');
   if (params?.limit) qs.set('limit', String(params.limit));
   const suffix = qs.toString() ? `?${qs.toString()}` : '';
   return apiFetch<PoliticiansListResponse>(`/api/v1/politicians${suffix}`);
@@ -286,16 +386,34 @@ export async function enrichPoliticianLive(id: string): Promise<Politician> {
   return mergePoliticianWithLocal(id, remote);
 }
 
+export async function enrichPoliticianVotesLive(id: string, force = false): Promise<Politician> {
+  const suffix = force ? '?force=true' : '';
+  const remote = await apiFetch<Partial<Politician>>(
+    `/api/v1/politicians/${encodeURIComponent(id)}/enrich-votes${suffix}`,
+    { method: 'POST' }
+  );
+  return mergePoliticianWithLocal(id, remote);
+}
+
 export async function fetchFeedLive(limit = 10): Promise<VerificationItem[]> {
   const items = await apiFetch<VerificationItem[]>(`/api/v1/feed?limit=${limit}`);
   return (items || []).filter((x) => x && x.id && Array.isArray(x.claims) && x.claims.length > 0);
 }
 
+export async function fetchVerificationByIdLive(id: string): Promise<VerificationItem> {
+  return apiFetch<VerificationItem>(`/api/v1/verify/${encodeURIComponent(id)}`);
+}
+
 export interface StartVerifyResponse {
   verification_id: string;
   cached: boolean;
-  status: 'queued' | 'processing' | 'done' | 'failed';
-  data?: VerificationItem;
+  status: 'queued' | 'processing' | 'done' | 'failed' | 'not_relevant';
+  data?: VerificationItem & {
+    irrelevanceReason?: string;
+    creditRefunded?: boolean;
+    refundNote?: string;
+  };
+  guestTrial?: GuestTrialInfo;
   detail?: string;
 }
 
@@ -318,6 +436,7 @@ export function subscribeVerificationStream(
   handlers: {
     onStep: (step: number, label: string) => void;
     onDone: (item: VerificationItem) => void;
+    onNotRelevant: (notice: OffTopicNotice) => void;
     onError: (message: string) => void;
   }
 ): () => void {
@@ -344,6 +463,32 @@ export function subscribeVerificationStream(
     }
   });
 
+  es.addEventListener('not_relevant', (ev) => {
+    es.close();
+    try {
+      const payload = JSON.parse((ev as MessageEvent).data) as {
+        title?: string;
+        irrelevanceReason?: string;
+        creditRefunded?: boolean;
+        refundNote?: string;
+      };
+      handlers.onNotRelevant({
+        title: payload.title || 'Contenuto non politico/civico',
+        reason:
+          payload.irrelevanceReason ||
+          'Questo video non tratta temi politici, economici o legislativi su cui VotoChiaro può effettuare fact-checking.',
+        creditRefunded: Boolean(payload.creditRefunded),
+        refundNote: payload.refundNote || '',
+      });
+    } catch {
+      handlers.onNotRelevant({
+        title: 'Contenuto non pertinente',
+        reason: 'Questo video non riguarda temi politici, economici o legislativi verificabili.',
+        creditRefunded: false,
+      });
+    }
+  });
+
   es.addEventListener('error', (ev) => {
     es.close();
     const raw = (ev as MessageEvent).data;
@@ -360,4 +505,130 @@ export function subscribeVerificationStream(
   });
 
   return () => es.close();
+}
+
+// --- Profilo Utente (/me), Feedback, Waitlist & Admin Tester ---
+
+export interface RemoteUserProfile {
+  uid: string;
+  name: string;
+  email: string;
+  plan: 'free' | 'cittadino' | 'pro';
+  is_admin?: boolean;
+  weekly_requests_used?: number;
+  monthly_videos_used?: number;
+  monthly_qa_used?: number;
+  extra_video_credits?: number;
+  usage?: UsageSummary;
+  alerts_enabled?: boolean;
+  custom_topics?: string[];
+  saved_verifications?: string[];
+  followed_politicians?: string[];
+  notify_coming_soon?: Record<string, boolean>;
+}
+
+export async function fetchMeLive(): Promise<RemoteUserProfile> {
+  return apiFetch<RemoteUserProfile>('/api/v1/me');
+}
+
+export async function patchMeLive(
+  patch: Partial<{
+    name: string;
+    alerts_enabled: boolean;
+    custom_topics: string[];
+    saved_verifications: string[];
+    followed_politicians: string[];
+    notify_coming_soon: Record<string, boolean>;
+  }>
+): Promise<RemoteUserProfile> {
+  return apiFetch<RemoteUserProfile>('/api/v1/me', {
+    method: 'PATCH',
+    body: JSON.stringify(patch),
+  });
+}
+
+export async function deleteMeLive(): Promise<{ deleted: boolean }> {
+  return apiFetch<{ deleted: boolean }>('/api/v1/me', { method: 'DELETE' });
+}
+
+export async function submitAiFeedbackLive(payload: {
+  helpful: boolean;
+  target_type: 'qa' | 'reel';
+  target_id: string;
+  question: string;
+  reason?: string;
+  comment?: string;
+}): Promise<{ ok: boolean }> {
+  return apiFetch<{ ok: boolean }>('/api/v1/feedback/ai', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function submitAppFeedbackLive(payload: {
+  rating: number;
+  category: string;
+  message: string;
+  page?: string;
+  email?: string;
+}): Promise<{ ok: boolean }> {
+  return apiFetch<{ ok: boolean }>('/api/v1/feedback/app', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function submitWaitlistLive(payload: {
+  plan_id: 'cittadino' | 'pro' | 'pack-5' | 'pack-10' | 'pack-20';
+  email?: string;
+  note?: string;
+}): Promise<{ ok: boolean }> {
+  return apiFetch<{ ok: boolean }>('/api/v1/waitlist', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function adminSwitchPlanLive(payload: {
+  plan?: 'free' | 'cittadino' | 'pro';
+  extra_video_credits?: number;
+  reset_usage?: boolean;
+}): Promise<RemoteUserProfile> {
+  return apiFetch<RemoteUserProfile>('/api/v1/admin/switch-plan', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export interface AdminOverviewResponse {
+  feedback_ai_total: number;
+  feedback_ai_recent: Array<{
+    helpful: boolean;
+    target_type: string;
+    question: string;
+    reason?: string;
+    comment?: string;
+    email?: string;
+    created_at?: string;
+  }>;
+  feedback_app_total: number;
+  feedback_app_recent: Array<{
+    rating: number;
+    category: string;
+    message: string;
+    email?: string;
+    created_at?: string;
+  }>;
+  waitlist_total: number;
+  waitlist_by_plan: Record<string, number>;
+  waitlist_recent: Array<{
+    plan_id: string;
+    email?: string;
+    note?: string;
+    created_at?: string;
+  }>;
+}
+
+export async function adminFetchOverviewLive(): Promise<AdminOverviewResponse> {
+  return apiFetch<AdminOverviewResponse>('/api/v1/admin/overview');
 }

@@ -8,13 +8,18 @@ from urllib.parse import urlparse, urlunparse
 
 logger = logging.getLogger("polifact.verify")
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 
-from app.core.auth import CurrentUser, get_current_user
+from app.core.auth import CurrentUser, get_optional_user
 from app.core.config import get_settings
-from app.core.firestore_client import consume_verification_credit, get_db, get_or_create_user
+from app.core.firestore_client import (
+    consume_guest_trial_credit,
+    consume_verification_credit,
+    get_db,
+    get_or_create_user,
+)
 from app.core.guardrails import check_user_input
 from app.services.gemini_service import (
     answer_civic_question_with_gemini,
@@ -64,6 +69,18 @@ def normalize_url(raw_url: str) -> tuple[str, str]:
     return clean, url_hash
 
 
+def _extract_guest_keys(request: Request) -> tuple[str, str]:
+    """Genera chiavi anonime GDPR-safe per il Guest Trial (1 Reel + 3 Q&A senza login)."""
+    xff = (request.headers.get("x-forwarded-for") or "").split(",")[0].strip()
+    raw_ip = xff or (request.client.host if request.client else "unknown")
+    ip_hash = hashlib.sha256(f"pf-ip:{raw_ip}".encode("utf-8")).hexdigest()[:20]
+
+    raw_guest = (request.headers.get("x-guest-id") or "").strip()
+    clean_guest = re.sub(r"[^a-zA-Z0-9_-]", "", raw_guest)[:48]
+    guest_key = f"gid_{clean_guest}" if len(clean_guest) >= 8 else f"ip_{ip_hash}"
+    return guest_key, ip_hash
+
+
 @router.get("/feed")
 def get_feed(limit: int = 10) -> list[dict[str, Any]]:
     db = get_db()
@@ -79,53 +96,106 @@ def get_feed(limit: int = 10) -> list[dict[str, Any]]:
 @router.post("/verify")
 def start_verification(
     req: VerifyRequest,
-    user: CurrentUser = Depends(get_current_user),
+    request: Request,
+    user: CurrentUser | None = Depends(get_optional_user),
 ) -> dict[str, Any]:
     clean_url, url_hash = normalize_url(req.url)
     db = get_db()
     settings = get_settings()
-    profile = get_or_create_user(user.uid, email=user.email, name=user.name)
 
-    # Determina il livello effettivo di durata video:
-    # Free = 3 min | Cittadino o Pacchetto Ricarica = 6 min | Pro = 15 min
-    effective_tier = str(profile.get("plan") or "free")
-    if settings.dev_allow_anonymous and req.plan_hint in PLAN_MAX_DURATION_SEC:
-        effective_tier = req.plan_hint
-    if effective_tier == "free" and (req.using_pack or int(profile.get("extra_video_credits") or 0) > 0):
-        effective_tier = "cittadino"
+    is_guest = user is None
+    guest_trial_info: dict[str, int] | None = None
+    guest_key = ""
+    ip_hash = ""
 
-    max_duration_sec = PLAN_MAX_DURATION_SEC.get(effective_tier, 180)
+    if is_guest:
+        guest_key, ip_hash = _extract_guest_keys(request)
+        effective_tier = "free"
+        max_duration_sec = PLAN_MAX_DURATION_SEC["free"]
+        profile: dict[str, Any] = {}
+    else:
+        profile = get_or_create_user(user.uid, email=user.email, name=user.name)
+        # Determina il livello effettivo di durata video:
+        # Free = 3 min | Cittadino o Pacchetto Ricarica = 6 min | Pro = 15 min
+        effective_tier = str(profile.get("plan") or "free")
+        if settings.dev_allow_anonymous and req.plan_hint in PLAN_MAX_DURATION_SEC:
+            effective_tier = req.plan_hint
+        if effective_tier == "free" and (req.using_pack or int(profile.get("extra_video_credits") or 0) > 0):
+            effective_tier = "cittadino"
+        max_duration_sec = PLAN_MAX_DURATION_SEC.get(effective_tier, 180)
 
     ref = db.collection("verifications").document(url_hash)
     snap = ref.get()
 
-    # 1. Cache Hit intelligente sulla durata -> costo AI €0 solo se il video è completo o copre il piano dell'utente!
+    # 1. Cache Hit immediato per video già classificati fuori tema -> costo €0 e 0 crediti!
+    if snap.exists:
+        cached_doc = snap.to_dict() or {}
+        if cached_doc.get("status") == "not_relevant":
+            return {
+                "verification_id": url_hash,
+                "cached": True,
+                "status": "not_relevant",
+                "data": cached_doc,
+            }
+
+    # 2. Se l'utente è OSPITE: applica prova gratuita 1 Reel (anche su video in cache, così dopo 1 Reel chiede registrazione)
+    if is_guest:
+        allowed_guest, guest_trial_info = consume_guest_trial_credit(guest_key, ip_hash, kind="video")
+        if not allowed_guest:
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail={
+                    "code": "GUEST_TRIAL_ENDED",
+                    "kind": "video",
+                    "message": "Hai terminato la prova gratuita video. Crea un account gratis in 5 secondi per continuare con il Piano Free!",
+                    "guestTrial": guest_trial_info,
+                },
+            )
+
+    # 3. Cache Hit intelligente sulla durata -> costo AI €0 solo se il video è completo o copre il piano dell'utente!
     if snap.exists:
         cached_doc = snap.to_dict() or {}
         if cached_doc.get("status") == "done":
             was_truncated = bool(cached_doc.get("truncatedByPlan", False))
             cached_analyzed = int(cached_doc.get("analyzedDurationSeconds") or 0)
             if (not was_truncated) or (cached_analyzed >= max_duration_sec):
-                return {"verification_id": url_hash, "cached": True, "status": "done", "data": cached_doc}
+                resp: dict[str, Any] = {
+                    "verification_id": url_hash,
+                    "cached": True,
+                    "status": "done",
+                    "data": cached_doc,
+                }
+                if guest_trial_info is not None:
+                    resp["guestTrial"] = guest_trial_info
+                return resp
 
-    # 2. Controllo limite Free / scala pacchetto ricarica (transazione ACID)
-    allowed, reason = consume_verification_credit(user.uid)
-    if not allowed:
-        raise HTTPException(
-            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-            detail={
-                "code": "LIMIT_REACHED",
-                "message": "Hai raggiunto il limite giornaliero del Piano Free. Ricarica un pacchetto video (fino a 6 min) o passa a Cittadino/Pro.",
-            },
-        )
+    # 4. Controllo limite Free / Fair Use / scala pacchetto ricarica per utenti loggati (transazione ACID)
+    if is_guest:
+        credit_source = "guest_trial"
+        worker_uid = f"guest:{guest_key}"
+    else:
+        allowed, reason = consume_verification_credit(user.uid, kind="video")
+        if not allowed:
+            is_daily = reason == "DAILY_LIMIT_REACHED"
+            raise HTTPException(
+                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                detail={
+                    "code": reason,
+                    "message": (
+                        "Hai raggiunto la quota giornaliera del tuo piano: si ripristina automaticamente domani."
+                        if is_daily
+                        else "Hai raggiunto la quota del tuo piano per questo periodo. Usa una ricarica video o passa a un piano con maggiore capacità."
+                    ),
+                },
+            )
+        # Se il credito scalato proviene da un pacchetto ricarica, garantisce sempre livello Cittadino (6 min)
+        if reason == "extra_pack" and effective_tier == "free":
+            effective_tier = "cittadino"
+            max_duration_sec = PLAN_MAX_DURATION_SEC["cittadino"]
+        credit_source = "extra_pack" if (reason == "extra_pack" or req.using_pack) else reason
+        worker_uid = user.uid
 
-    # Se il credito scalato proviene da un pacchetto ricarica, garantisce sempre livello Cittadino (6 min)
-    if reason == "extra_pack" and effective_tier == "free":
-        effective_tier = "cittadino"
-        max_duration_sec = PLAN_MAX_DURATION_SEC["cittadino"]
-    credit_source = "extra_pack" if (reason == "extra_pack" or req.using_pack) else reason
-
-    # 3. Crea record iniziale in coda e invia task asincrono a Cloud Tasks -> polifact-worker
+    # 5. Crea record iniziale in coda e invia task asincrono a Cloud Tasks -> polifact-worker
     platform = "Instagram Reel"
     if "tiktok" in clean_url:
         platform = "TikTok"
@@ -157,6 +227,7 @@ def start_verification(
         plan_tier=effective_tier,
         max_duration_sec=max_duration_sec,
         credit_source=credit_source,
+        user_uid=worker_uid,
     )
     if not enqueued:
         ref.set(
@@ -168,7 +239,7 @@ def start_verification(
         )
         return {"verification_id": url_hash, "cached": False, "status": "failed", "detail": detail}
 
-    return {
+    resp_out: dict[str, Any] = {
         "verification_id": url_hash,
         "cached": False,
         "status": "queued",
@@ -176,6 +247,9 @@ def start_verification(
         "plan_tier": effective_tier,
         "max_duration_sec": max_duration_sec,
     }
+    if guest_trial_info is not None:
+        resp_out["guestTrial"] = guest_trial_info
+    return resp_out
 
 
 @router.get("/verify/{verification_id}")
@@ -216,6 +290,18 @@ async def stream_verification(verification_id: str) -> StreamingResponse:
                 yield f"event: done\ndata: {json.dumps(data, default=str)}\n\n"
                 return
 
+            if st == "not_relevant":
+                payload = {
+                    "verification_id": verification_id,
+                    "title": data.get("title") or "Contenuto non politico/civico",
+                    "irrelevanceReason": data.get("irrelevanceReason")
+                    or "Questo video non tratta temi politici, economici o legislativi su cui VotoChiaro può verificare fonti ufficiali.",
+                    "creditRefunded": bool(data.get("creditRefunded", False)),
+                    "refundNote": data.get("refundNote") or "",
+                }
+                yield f"event: not_relevant\ndata: {json.dumps(payload, default=str)}\n\n"
+                return
+
             if st == "failed":
                 err_msg = data.get("error_message") or "Impossibile analizzare questo video."
                 yield f"event: error\ndata: {json.dumps({'message': err_msg})}\n\n"
@@ -232,32 +318,50 @@ async def stream_verification(verification_id: str) -> StreamingResponse:
     )
 
 
-def _load_governments_context() -> list[dict[str, Any]]:
+def _load_official_context() -> list[dict[str, Any]]:
+    """Carica Governi Eurostat + indicatori ufficiali INPS Open Data da Firestore per il contesto RAG."""
+    cleaned: list[dict[str, Any]] = []
     try:
-        docs = get_db().collection("governments").stream()
-        cleaned: list[dict[str, Any]] = []
-        for d in docs:
+        db = get_db()
+        for d in db.collection("governments").stream():
             if not d.exists:
                 continue
             item = d.to_dict() or {}
             item.pop("enriched_expires_at", None)
             cleaned.append(item)
-        return cleaned
+        for d in db.collection("inps_indicators").stream():
+            if not d.exists:
+                continue
+            ind = d.to_dict() or {}
+            cleaned.append(
+                {
+                    "type": "inps_official_data",
+                    "entity": "INPS",
+                    "area": ind.get("area"),
+                    "year": ind.get("year"),
+                    "title": ind.get("title"),
+                    "summary": ind.get("summary"),
+                    "metrics": ind.get("metrics"),
+                    "sourceUrl": ind.get("sourceUrl"),
+                }
+            )
     except Exception:
-        return []
+        pass
+    return cleaned
 
 
 @router.post("/qa")
 def answer_question(
     req: QaRequest,
-    user: CurrentUser = Depends(get_current_user),
+    request: Request,
+    user: CurrentUser | None = Depends(get_optional_user),
 ) -> dict[str, Any]:
     q = req.question.strip()
     guard = check_user_input(q)
     if not guard.allowed:
         return {
             "question": q,
-            "badge": "PoliFact • Neutralità e fonti ufficiali",
+            "badge": "VotoChiaro • Neutralità e fonti ufficiali",
             "points": [
                 guard.safe_reply or "Richiesta non consentita.",
                 "Usa le schede qui sotto per confrontare i risultati dei governi o verificare se ciò che un politico dice nei video corrisponde a come vota in Aula.",
@@ -268,17 +372,45 @@ def answer_question(
             ],
         }
 
-    allowed, _ = consume_verification_credit(user.uid)
-    if not allowed:
-        raise HTTPException(status_code=429, detail={"code": "LIMIT_REACHED"})
+    guest_trial_info: dict[str, int] | None = None
+    if user is None:
+        guest_key, ip_hash = _extract_guest_keys(request)
+        allowed_guest, guest_trial_info = consume_guest_trial_credit(guest_key, ip_hash, kind="qa")
+        if not allowed_guest:
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail={
+                    "code": "GUEST_TRIAL_ENDED",
+                    "kind": "qa",
+                    "message": "Hai terminato la prova gratuita. Crea un account gratis in 5 secondi per continuare a fare domande e verifiche!",
+                    "guestTrial": guest_trial_info,
+                },
+            )
+    else:
+        allowed, reason = consume_verification_credit(user.uid, kind="qa")
+        if not allowed:
+            is_daily = reason == "DAILY_LIMIT_REACHED"
+            raise HTTPException(
+                status_code=429,
+                detail={
+                    "code": reason,
+                    "message": (
+                        "Hai raggiunto la quota giornaliera del tuo piano: si ripristina automaticamente domani."
+                        if is_daily
+                        else "Hai raggiunto la quota del tuo piano per questo periodo."
+                    ),
+                },
+            )
 
     # 1. Cerca prima nel DB (Cache Semantica Auto-Alimentante su Firestore Vector Search)
     cached_answer, query_embedding = search_qa_cache(q)
     if cached_answer is not None:
+        if guest_trial_info is not None:
+            return {**cached_answer, "guestTrial": guest_trial_info}
         return cached_answer
 
-    # 2. Se non è nel DB -> chiama Gemini 3.5 + Grounding istituzionale
-    context = _load_governments_context()
+    # 2. Se non è nel DB -> chiama Gemini 3.5 + Grounding istituzionale (Eurostat + INPS Open Data inclusi)
+    context = _load_official_context()
     try:
         answer = answer_civic_question_with_gemini(q, context)
         # 3. Se ha trovato dati ufficiali sufficienti -> riempie il DB per la prossima volta!
@@ -289,6 +421,8 @@ def answer_question(
                 embedding=query_embedding,
                 is_historical=bool(answer.get("isHistorical", False)),
             )
+        if guest_trial_info is not None:
+            answer["guestTrial"] = guest_trial_info
         return answer
     except Exception as exc:
         logger.exception("Gemini QA errore imprevisto: %s", exc)
@@ -308,31 +442,71 @@ def answer_question(
 
 
 @router.post("/followup")
-def answer_followup(req: FollowUpRequest) -> dict[str, str]:
+def answer_followup(
+    req: FollowUpRequest,
+    request: Request,
+    user: CurrentUser | None = Depends(get_optional_user),
+) -> dict[str, Any]:
     q = req.question.strip()
     guard = check_user_input(q)
     if not guard.allowed:
-        return {"a": guard.safe_reply or "Richiesta non consentita.", "source": "Policy Anti-Bias PoliFact"}
+        return {"a": guard.safe_reply or "Richiesta non consentita.", "source": "Policy Anti-Bias VotoChiaro", "sourceLinks": []}
 
-    context = _load_governments_context()
+    # Conta anche le domande di "Continua il discorso" nel limite Guest Trial (max 3 totali) e Fair Use!
+    guest_trial_info: dict[str, int] | None = None
+    if user is None:
+        guest_key, ip_hash = _extract_guest_keys(request)
+        allowed_guest, guest_trial_info = consume_guest_trial_credit(guest_key, ip_hash, kind="qa")
+        if not allowed_guest:
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail={
+                    "code": "GUEST_TRIAL_ENDED",
+                    "kind": "qa",
+                    "message": "Hai terminato la prova gratuita. Crea un account gratis in 5 secondi per continuare a fare domande e verifiche!",
+                    "guestTrial": guest_trial_info,
+                },
+            )
+    else:
+        allowed, reason = consume_verification_credit(user.uid, kind="qa")
+        if not allowed:
+            is_daily = reason == "DAILY_LIMIT_REACHED"
+            raise HTTPException(
+                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                detail={
+                    "code": reason,
+                    "message": (
+                        "Hai raggiunto la quota giornaliera del tuo piano: si ripristina automaticamente domani."
+                        if is_daily
+                        else "Hai raggiunto la quota del tuo piano per questo periodo."
+                    ),
+                },
+            )
+
+    context = _load_official_context()
     history_dicts = [{"q": t.q, "a": t.a} for t in req.history[-6:]]
     try:
-        return answer_followup_with_gemini(
+        out = answer_followup_with_gemini(
             question=q,
             mode=req.mode,
             official_context=context,
             page_topic=req.page_topic,
             history=history_dicts,
         )
+        if guest_trial_info is not None:
+            out["guestTrial"] = guest_trial_info
+        return out
     except Exception as exc:
         logger.exception("Gemini FollowUp fallback attivato: %s", exc)
         low = q.lower()
         if re.search(r"esempio|pratico|semplice", low):
             return {
-                "a": "Immagina il bilancio dello Stato come quello di una grande famiglia: le tasse sono le entrate mensili, mentre ospedali, scuole e bonus sono le uscite. Qui confrontiamo ogni dichiarazione direttamente con i dati ufficiali ISTAT ed Eurostat.",
-                "source": "Sintesi PoliFact • ISTAT & Eurostat",
+                "a": "Immagina il bilancio dello Stato come quello di una grande famiglia: le tasse sono le entrate mensili, mentre ospedali, scuole e bonus sono le uscite. Qui confrontiamo ogni dichiarazione direttamente con i dati ufficiali ISTAT, INPS ed Eurostat.",
+                "source": "Sintesi VotoChiaro • ISTAT, INPS & Eurostat",
+                "sourceLinks": [],
             }
         return {
             "a": "Dai documenti ufficiali archiviati su Firestore, per valutare la misura conviene affiancare l'effetto diretto sui cittadini al confronto con la media dell'Area Euro nello stesso periodo.",
-            "source": "Eurostat • Normattiva • MEF",
+            "source": "Eurostat • INPS • Normattiva • MEF",
+            "sourceLinks": [],
         }

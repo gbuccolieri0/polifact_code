@@ -1,18 +1,26 @@
+import hashlib
 import time
 from datetime import datetime, timedelta, timezone
 from typing import Any
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
+from firebase_admin import auth as firebase_auth
 from pydantic import BaseModel
 
-from app.core.auth import CurrentUser, get_current_user
+from app.core.auth import CurrentUser, get_current_user, get_optional_user
 from app.core.config import get_settings
-from app.core.firestore_client import get_db, get_or_create_user
+from app.core.firestore_client import (
+    check_and_consume_enrich_quota,
+    compute_usage_summary,
+    get_db,
+    get_or_create_user,
+)
 from app.core.guardrails import check_user_input
 from app.services.gemini_service import (
     build_pro_topic_with_gemini,
     enrich_government_laws_with_gemini,
     enrich_opposition_plan_with_gemini,
     enrich_politician_bills_with_gemini,
+    enrich_politician_votes_with_gemini,
     enrich_topic_dossier_with_gemini,
 )
 
@@ -81,8 +89,30 @@ def get_government(gov_id: str) -> dict[str, Any]:
     return snap.to_dict() or {}
 
 
+def _enforce_enrich_rate_limit(request: Request, user: CurrentUser | None) -> None:
+    """Protezione anti-bot sugli arricchimenti on-demand (solo su cache miss; admin esente)."""
+    if user and user.is_admin:
+        return
+    if user:
+        actor = f"u_{user.uid[:24]}"
+    else:
+        xff = (request.headers.get("x-forwarded-for") or "").split(",")[0].strip()
+        raw_ip = xff or (request.client.host if request.client else "unknown")
+        actor = f"ip_{hashlib.sha256(f'pf-enr:{raw_ip}'.encode('utf-8')).hexdigest()[:20]}"
+    if not check_and_consume_enrich_quota(actor):
+        raise HTTPException(
+            status_code=429,
+            detail="Hai raggiunto il limite giornaliero di nuovi aggiornamenti dal Parlamento. I profili già caricati restano sempre consultabili gratis.",
+        )
+
+
 @router.post("/governments/{gov_id}/enrich")
-def enrich_government(gov_id: str, force: bool = False) -> dict[str, Any]:
+def enrich_government(
+    gov_id: str,
+    request: Request,
+    force: bool = False,
+    user: CurrentUser | None = Depends(get_optional_user),
+) -> dict[str, Any]:
     """Arricchimento auto-alimentante per Manovre/Bilancio, leggi multi-tema e proposte ferme di un Governo."""
     ref = get_db().collection("governments").document(gov_id)
     snap = ref.get()
@@ -100,6 +130,8 @@ def enrich_government(gov_id: str, force: bool = False) -> dict[str, Any]:
     ):
         clean = {k: v for k, v in doc.items() if k != "enriched_expires_at"}
         return clean  # Già arricchito e valido su Firestore -> costo €0!
+
+    _enforce_enrich_rate_limit(request, user)
 
     enriched = enrich_government_laws_with_gemini(
         gov_name=doc.get("fullName") or f"Governo {gov_id}",
@@ -189,6 +221,7 @@ def list_politicians(
     q: str | None = None,
     area: str | None = None,
     chamber: str | None = None,
+    has_votes: bool = False,
     limit: int = 50,
 ) -> dict[str, Any]:
     items = _get_all_politicians_cached()
@@ -198,6 +231,8 @@ def list_politicians(
         items = [p for p in items if p.get("area") == area]
     if chamber in ("Camera", "Senato"):
         items = [p for p in items if p.get("chamber") == chamber]
+    if has_votes:
+        items = [p for p in items if len(p.get("votesVsWords") or []) > 0]
     if q and q.strip():
         needle = q.strip().lower()
         matched = [
@@ -237,6 +272,7 @@ def list_politicians(
             "photoUrl": p.get("photoUrl"),
             "changedParty": p.get("changedParty", False),
             "partyCount": len(p.get("partyHistory") or []),
+            "votesCount": len(p.get("votesVsWords") or []),
             "verificationsCount": p.get("verificationsCount", 0),
         }
         for p in items[: max(1, min(limit, 100))]
@@ -256,7 +292,11 @@ def get_politician(politician_id: str) -> dict[str, Any]:
 
 
 @router.post("/politicians/{politician_id}/enrich")
-def enrich_politician(politician_id: str) -> dict[str, Any]:
+def enrich_politician(
+    politician_id: str,
+    request: Request,
+    user: CurrentUser | None = Depends(get_optional_user),
+) -> dict[str, Any]:
     """Arricchimento auto-alimentante: recupera proposte di legge da Camera/Senato e le salva su Firestore."""
     ref = get_db().collection("politicians").document(politician_id)
     snap = ref.get()
@@ -268,6 +308,8 @@ def enrich_politician(politician_id: str) -> dict[str, Any]:
         doc["photoUrl"] = _normalize_photo_url(doc["photoUrl"])
     if doc.get("proposedBills"):
         return doc  # Già arricchito in cache DB -> €0!
+
+    _enforce_enrich_rate_limit(request, user)
 
     enriched = enrich_politician_bills_with_gemini(
         name=doc.get("name", ""),
@@ -284,10 +326,50 @@ def enrich_politician(politician_id: str) -> dict[str, Any]:
     return {**doc, **patch}
 
 
+@router.post("/politicians/{politician_id}/enrich-votes")
+def enrich_politician_votes(
+    politician_id: str,
+    request: Request,
+    force: bool = False,
+    user: CurrentUser | None = Depends(get_optional_user),
+) -> dict[str, Any]:
+    """Arricchimento on-demand 'Parole vs. Voti in Aula' da Camera/Senato/Normattiva, salvato in Firestore."""
+    ref = get_db().collection("politicians").document(politician_id)
+    snap = ref.get()
+    if not snap.exists:
+        raise HTTPException(status_code=404, detail="Politico non trovato")
+
+    doc = snap.to_dict() or {}
+    if doc.get("photoUrl"):
+        doc["photoUrl"] = _normalize_photo_url(doc["photoUrl"])
+    if not force and doc.get("votesVsWords"):
+        return doc  # Già salvato su Firestore -> €0!
+
+    _enforce_enrich_rate_limit(request, user)
+
+    enriched = enrich_politician_votes_with_gemini(
+        name=doc.get("name", ""),
+        chamber=doc.get("chamber", "Parlamento"),
+        party=doc.get("party", ""),
+    )
+    votes = enriched.get("votesVsWords") or []
+    patch = {"votesVsWords": votes}
+    if votes:
+        ref.set(patch, merge=True)
+        _POLITICIANS_CACHE["loaded_at"] = 0.0
+    return {**doc, **patch}
+
+
 @router.get("/topics")
 def list_topics() -> list[dict[str, Any]]:
     db = get_db()
     return [d.to_dict() for d in db.collection("custom_topics_catalog").stream() if d.exists]
+
+
+@router.get("/inps-indicators")
+def list_inps_indicators() -> list[dict[str, Any]]:
+    db = get_db()
+    return [d.to_dict() for d in db.collection("inps_indicators").stream() if d.exists]
 
 
 @router.get("/topics/{topic_id}")
@@ -337,7 +419,9 @@ def enrich_topic_dossier(topic_id: str) -> dict[str, Any]:
 
 @router.get("/me")
 def get_me(user: CurrentUser = Depends(get_current_user)) -> dict[str, Any]:
-    return get_or_create_user(user.uid, email=user.email, name=user.name)
+    profile = get_or_create_user(user.uid, email=user.email, name=user.name)
+    profile["is_admin"] = user.is_admin
+    return profile
 
 
 @router.patch("/me")
@@ -349,7 +433,22 @@ def update_me(
     patch = {k: v for k, v in body.model_dump().items() if v is not None}
     if patch:
         get_db().collection("users").document(user.uid).update(patch)
-    return get_db().collection("users").document(user.uid).get().to_dict() or {}
+    profile = get_db().collection("users").document(user.uid).get().to_dict() or {}
+    profile["is_admin"] = user.is_admin
+    profile["usage"] = compute_usage_summary(profile)
+    return profile
+
+
+@router.delete("/me")
+def delete_me(user: CurrentUser = Depends(get_current_user)) -> dict[str, bool]:
+    """Diritto alla cancellazione GDPR (art. 17): rimuove profilo Firestore e account Firebase Auth."""
+    db = get_db()
+    db.collection("users").document(user.uid).delete()
+    try:
+        firebase_auth.delete_user(user.uid)
+    except Exception:
+        pass
+    return {"deleted": True}
 
 
 @router.post("/topics/pro-builder")
@@ -359,7 +458,7 @@ def build_pro_topic(
 ) -> dict[str, Any]:
     settings = get_settings()
     profile = get_or_create_user(user.uid, email=user.email, name=user.name)
-    if not settings.dev_allow_anonymous and profile.get("plan") != "pro":
+    if not settings.dev_allow_anonymous and not user.is_admin and profile.get("plan") != "pro":
         raise HTTPException(status_code=403, detail="Funzionalità riservata al Piano Pro")
 
     title = req.title.strip()

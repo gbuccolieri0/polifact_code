@@ -20,7 +20,8 @@ def enqueue_video_verification(
     platform: str,
     plan_tier: str = "free",
     max_duration_sec: int = 180,
-    credit_source: str = "free_daily",
+    credit_source: str = "free_weekly",
+    user_uid: str = "",
 ) -> tuple[bool, str]:
     settings = get_settings()
     if not settings.worker_url:
@@ -44,6 +45,7 @@ def enqueue_video_verification(
                 "plan_tier": plan_tier,
                 "max_duration_sec": max_duration_sec,
                 "credit_source": credit_source,
+                "user_uid": user_uid,
             }
         ).encode("utf-8")
 

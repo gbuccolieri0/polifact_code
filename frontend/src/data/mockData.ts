@@ -66,9 +66,9 @@ export const VERDICT_META: Record<VerdictType, { label: string; cls: string; dot
 };
 
 export const TOPUP_PACKS: TopupPack[] = [
-  { id: 'pack-5', videos: 5, price: '€1,99', tag: '' },
-  { id: 'pack-10', videos: 10, price: '€3,49', tag: 'Più scelto' },
-  { id: 'pack-20', videos: 20, price: '€5,99', tag: 'Risparmio 25%' },
+  { id: 'pack-5', videos: 5, price: '€2,49', tag: '' },
+  { id: 'pack-10', videos: 10, price: '€4,49', tag: 'Più scelto' },
+  { id: 'pack-20', videos: 20, price: '€7,99', tag: 'Risparmio 20%' },
 ];
 
 export const PRO_COMPARE_OPTIONS = [
@@ -322,19 +322,20 @@ export const CUSTOM_TOPICS_CATALOG: Record<string, CustomTopic> = {
     id: 'pensioni',
     category: 'Welfare & Servizi',
     name: 'Pensioni & Previdenza',
-    source: 'INPS • Ragioneria dello Stato',
-    desc: 'Età effettiva di uscita, sostenibilità conti INPS e riforme anticipate.',
+    source: 'INPS Open Data 2025 • Ragioneria dello Stato',
+    sourceUrl: 'https://www.inps.it/it/it/dati-e-bilanci/open-data.html',
+    desc: 'Spesa previdenziale INPS, contributi incassati, età di uscita e Quota 103.',
     simpleText:
-      'L’età ordinaria di pensione di vecchiaia resta 67 anni, mentre in media gli italiani smettono di lavorare intorno ai 64,2 anni grazie ai canali anticipati. La spesa pensionistica pesa il 15,6% del PIL, tra le più alte in Europa.',
+      'Nel Rendiconto INPS 2025 la spesa previdenziale vale 340,9 miliardi, a fronte di 293 miliardi di contributi incassati (+3,6% vs 2024) e 70,6 miliardi a carico dello Stato. L’età ordinaria resta 67 anni.',
     trendNote:
       'L’invecchiamento demografico riduce il rapporto tra lavoratori attivi e pensionati: per questo tutti gli ultimi governi hanno mantenuto l’impianto contributivo della Legge Fornero introducendo solo deroghe temporanee.',
     metrics: [
-      { label: 'Spesa pensioni/PIL', value: '15,6%', delta: 'Media UE: 12,2%' },
-      { label: 'Età effettiva uscita', value: '64,2 anni', delta: 'Osservatorio INPS' },
-      { label: 'Pensione di vecchiaia', value: '67 anni', delta: 'Legge Fornero vigente' },
-      { label: 'Quota 103 (2025)', value: '62 + 41', delta: 'Ricalcolo contributivo' },
+      { label: 'Previdenza INPS 2025', value: '€340,9 mld', delta: 'Rendiconto INPS 2025' },
+      { label: 'Contributi incassati', value: '€293,0 mld', delta: '+3,6% vs 2024' },
+      { label: 'Pensioni Dip. Privati', value: '€148,0 mld', delta: 'Rendiconto INPS 2025' },
+      { label: 'Pensioni Dip. Pubblici', value: '€77,1 mld', delta: 'Rendiconto INPS 2025' },
     ],
-    highlight: 'Andamento di Quota 103, Opzione Donna, APE Sociale e sostenibilità del sistema INPS.',
+    highlight: 'Pensioni autonomi: €33,1 mld • Spesa previdenziale a carico Stato: €70,6 mld (Open Data INPS 2025).',
     latestLaws: [
       {
         title: 'Legge di Bilancio 2025 — Proroga Quota 103 & Rivalutazione',
@@ -356,10 +357,61 @@ export const CUSTOM_TOPICS_CATALOG: Record<string, CustomTopic> = {
       { govId: 'meloni', govName: 'Governo Meloni', period: '2022–oggi', action: 'Quota 103 con ricalcolo contributivo, stretta su Opzione Donna e incentivo a restare al lavoro.' },
     ],
     keyQuestions: [
+      'Quanti miliardi spende l’INPS per pensioni rispetto ai contributi incassati?',
       'La Legge Fornero è mai stata abolita o è ancora in vigore?',
-      'Cosa è successo alla promessa di Quota 41 per tutti?',
       'Quanto costa Quota 103 a chi decide di andare in pensione prima?',
       'Come funziona la rivalutazione delle pensioni rispetto all’inflazione?',
+    ],
+  },
+  lavoro_inps: {
+    id: 'lavoro_inps',
+    category: 'Welfare & Servizi',
+    name: 'Lavoro, CIG & Sussidi',
+    source: 'INPS Open Data 2025 • ISTAT',
+    sourceUrl: 'https://www.inps.it/it/it/dati-e-bilanci/osservatori-statistici-e-altre-statistiche.html',
+    desc: 'Cassa Integrazione (CIG), NASpI, incentivi occupazione, Assegno Unico e ADI.',
+    simpleText:
+      'I dati ufficiali INPS 2025 fotografano le tutele sul lavoro e per le famiglie: 13,9 miliardi per indennità di disoccupazione (NASpI), 16,6 miliardi in incentivi all’occupazione, 30,2 miliardi per sostegno alla famiglia (incluso Assegno Unico) e 1,3 miliardi per Cassa Integrazione.',
+    trendNote:
+      'Nel 2025 i lavoratori mensili in integrazione salariale (CIG/FIS) risultano 21.717/mese (+6,9% rispetto ai 20.307/mese del 2024).',
+    metrics: [
+      { label: 'Spesa NASpI 2025', value: '€13,9 mld', delta: 'Rendiconto INPS 2025' },
+      { label: 'Incentivi Lavoro 2025', value: '€16,6 mld', delta: 'Rendiconto INPS 2025' },
+      { label: 'Sostegno Famiglia 2025', value: '€30,2 mld', delta: 'Incluso Assegno Unico' },
+      { label: 'Lavoratori CIG / mese', value: '21.717', delta: '+6,9% vs 2024' },
+    ],
+    highlight: 'Assegno Unico 2023 (anno intero): 5.771.489 nuclei per €16,5 mld • media 2024: ~€269/mese (INPS).',
+    latestLaws: [
+      {
+        title: 'Assegno di Inclusione (ADI) e SFL (D.L. 48/2023)',
+        year: '2024–oggi',
+        status: 'In vigore',
+        summary: 'Ha sostituito il Reddito di Cittadinanza da gennaio 2024 per nuclei con minori, disabili, over 60 o soggetti vulnerabili.',
+      },
+      {
+        title: 'Assegno Unico e Universale (D.Lgs. 230/2021)',
+        year: '2022–oggi',
+        status: 'In vigore',
+        summary: 'Sostegno economico mensile gestito da INPS per le famiglie con figli a carico fino ai 21 anni, modulato su ISEE.',
+      },
+      {
+        title: 'Riforma NASpI e Ammortizzatori Sociali (L. 234/2021)',
+        year: '2022–oggi',
+        status: 'In vigore',
+        summary: 'Ha esteso le tutele di Cassa Integrazione (CIGO/FIS) anche alle micro-imprese e aggiornato il calcolo NASpI.',
+      },
+    ],
+    governmentsTimeline: [
+      { govId: 'conte1', govName: 'Governo Conte I', period: '2018–2019', action: 'Introduce il Reddito e la Pensione di Cittadinanza (D.L. 4/2019).' },
+      { govId: 'conte2', govName: 'Governo Conte II', period: '2019–2021', action: 'Attiva la CIG Covid e il blocco temporaneo dei licenziamenti durante la pandemia.' },
+      { govId: 'draghi', govName: 'Governo Draghi', period: '2021–2022', action: 'Avvia l’Assegno Unico Universale (marzo 2022) e riforma gli ammortizzatori sociali.' },
+      { govId: 'meloni', govName: 'Governo Meloni', period: '2022–oggi', action: 'Sostituisce il RdC con Assegno di Inclusione (ADI) e SFL; rifinanzia taglio cuneo e decontribuzioni.' },
+    ],
+    keyQuestions: [
+      'Come è cambiata la Cassa Integrazione tra il 2024 e il 2025?',
+      'Quante famiglie ricevono l’Assegno Unico e quanto costa allo Stato?',
+      'Quanti nuclei ricevevano il Reddito di Cittadinanza rispetto all’Assegno di Inclusione?',
+      'Quanto spende l’INPS ogni anno per indennità di disoccupazione (NASpI)?',
     ],
   },
   energia: {
@@ -545,6 +597,8 @@ export const VERIFICATIONS: Record<string, VerificationItem> = {
           code: 'ISTAT-FL-2024-Q3',
           excerpt:
             'Nel terzo trimestre 2024 il numero di occupati raggiunge quota 24.041.000 unità (+484 mila su base annua). Il tasso di occupazione 15-64 anni si attesta al 62,3% contro il 70,8% medio UE.',
+          url: 'https://esploradati.istat.it/',
+          domain: 'esploradati.istat.it',
         },
       },
       {
@@ -573,6 +627,8 @@ export const VERIFICATIONS: Record<string, VerificationItem> = {
           code: 'RGS-ENEA-SB110-2024',
           excerpt:
             'Le detrazioni maturate per lavori conclusi legati al Superbonus 110% ammontano a 122,8 miliardi di euro. Sommando Bonus Facciate e altre detrazioni ordinarie si arriva a circa 160-170 miliardi.',
+          url: 'https://www.rgs.mef.gov.it/',
+          domain: 'rgs.mef.gov.it',
         },
       },
       {
@@ -601,6 +657,8 @@ export const VERIFICATIONS: Record<string, VerificationItem> = {
           code: 'UPB-AUD-2024-11',
           excerpt:
             'La decontribuzione trasformata in indennità/detrazione per redditi fino a 35.000€ riduce il carico fiscale effettivo, mantenendo l’imposizione IRPEF ordinaria oltre la soglia di 8.500 euro.',
+          url: 'https://www.upbilancio.it/',
+          domain: 'upbilancio.it',
         },
       },
     ],
@@ -652,6 +710,8 @@ export const VERIFICATIONS: Record<string, VerificationItem> = {
           code: 'MEF-PSB-2024-SSN',
           excerpt:
             'La spesa sanitaria pubblica in Italia è stimata al 6,3% del PIL nel 2024 (136 mld € nominali), inferiore alla media dei principali partner dell’Area Euro.',
+          url: 'https://www.mef.gov.it/',
+          domain: 'mef.gov.it',
         },
       },
       {
@@ -786,6 +846,7 @@ export const POLITICIANS: Record<string, Politician> = {
           'Al posto dello sconto sulla benzina (introdotto dal governo Draghi), i soldi sono stati usati per ridurre le tasse sugli stipendi più bassi.',
         techNote: 'Mancata proroga del taglio accise (-30,5 cent/l) per finanziare la decontribuzione del cuneo fiscale.',
         glossaryKey: 'cuneo-fiscale',
+        sourceUrl: 'https://www.camera.it/leg19/126?leg=19&idDocumento=643',
       },
       {
         topic: 'Sconto tasse sugli stipendi',
@@ -800,6 +861,7 @@ export const POLITICIANS: Record<string, Politician> = {
           'Lo sconto è stato confermato per chi guadagna fino a 35.000€ lordi (circa 60-100€ in più al mese).',
         techNote: 'Esonero contributivo 6%-7% reso strutturale nel 2025 senza alterare il Deficit/PIL programmato.',
         glossaryKey: 'deficit-pil',
+        sourceUrl: 'https://www.normattiva.it/uri-res/N2Ls?urn:nir:stato:legge:2023;213',
       },
     ],
     history: [
@@ -842,6 +904,7 @@ export const POLITICIANS: Record<string, Politician> = {
         alignment: 'Coerente',
         simpleNote: 'Ha mantenuto la posizione votando a favore della legge sul salario minimo insieme alle altre opposizioni.',
         techNote: 'Voto contrario all’emendamento soppressivo della maggioranza sull’A.C. 1275.',
+        sourceUrl: 'https://www.camera.it/leg19/126?leg=19&idDocumento=1275',
       },
     ],
     history: [
@@ -870,6 +933,7 @@ export const POLITICIANS: Record<string, Politician> = {
         alignment: 'Coerente',
         simpleNote: 'Ha votato contro le nuove norme che rendevano più facile usare voucher e contratti a termine.',
         techNote: 'Voto contrario alla conversione del DL Lavoro sull’ampliamento delle causali per contratti a termine.',
+        sourceUrl: 'https://www.camera.it/leg19/126?leg=19&idDocumento=1224',
       },
     ],
     history: [
@@ -898,6 +962,7 @@ export const POLITICIANS: Record<string, Politician> = {
         alignment: 'Divergente',
         simpleNote: 'Per mancanza di fondi, Quota 41 per tutti è stata rinviata e chi esce prima con Quota 103 riceve un assegno ricalcolato più basso.',
         techNote: 'Introduzione del ricalcolo interamente contributivo per Quota 103 nella Manovra 2024.',
+        sourceUrl: 'https://www.normattiva.it/uri-res/N2Ls?urn:nir:stato:legge:2023;213',
       },
     ],
     history: [

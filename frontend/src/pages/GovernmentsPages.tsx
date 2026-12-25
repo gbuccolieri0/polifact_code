@@ -7,9 +7,11 @@ import {
   ChevronLeft,
   ChevronRight,
   Compass,
+  FileDown,
   FileText,
   Landmark,
   Loader2,
+  Lock,
   MessageSquare,
   RefreshCw,
   Scale,
@@ -20,6 +22,7 @@ import {
 import { GOV_ORDER } from '../data/mockData';
 import { useApp } from '../context/AppContext';
 import { enrichGovernmentLive, enrichOppositionPlanLive } from '../services/api';
+import { exportGovernmentPdf } from '../utils/exportPdf';
 import { GlossaryTerm, ProfileAvatarButton, ReadingModeSwitch } from '../components/CommonUI';
 
 type GovDetailTab = 'panoramica' | 'economia' | 'leggi' | 'opposizione' | 'approfondisci';
@@ -58,6 +61,8 @@ export const GovernmentDetailPage: React.FC = () => {
     previousNavTab,
     goBack,
     isSimple,
+    isProPlan,
+    requestPlanOrPack,
     setReadingMode,
     highlightLawId,
     clearHighlightLawId,
@@ -227,9 +232,27 @@ export const GovernmentDetailPage: React.FC = () => {
         <section className="bg-white rounded-2xl border border-hairline p-4 shadow-xs">
           <div className="flex items-start justify-between gap-2 mb-1">
             <h2 className="font-serif text-[19px] font-bold text-ink">{gov.fullName}</h2>
-            <span className="shrink-0 text-[10.5px] font-mono font-semibold text-slateInst bg-paper border border-hairline px-2 py-0.5 rounded-lg">
-              {gov.days}
-            </span>
+            <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={() => {
+                  if (!isProPlan) {
+                    requestPlanOrPack('pro', 'Piano Pro (Export PDF)', '€12,99/mese');
+                    return;
+                  }
+                  exportGovernmentPdf(gov);
+                  showToast('Scheda Governo PDF pronta: scegli "Salva come PDF"');
+                }}
+                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-paper border border-hairline hover:border-slateInst/40 text-[10.5px] font-semibold text-slateInst transition"
+              >
+                <FileDown className="w-3 h-3 text-tealInst" />
+                <span>PDF</span>
+                {!isProPlan && <Lock className="w-2.5 h-2.5 text-muted" />}
+              </button>
+              <span className="text-[10.5px] font-mono font-semibold text-slateInst bg-paper border border-hairline px-2 py-0.5 rounded-lg">
+                {gov.days}
+              </span>
+            </div>
           </div>
           <p className="text-[12px] text-muted">{gov.dates}</p>
           <p className="text-[11.5px] text-ink/85 mt-1">
@@ -993,7 +1016,7 @@ export const GovernmentDetailPage: React.FC = () => {
                     className="w-full py-2.5 px-3.5 rounded-xl bg-slateInst text-white text-[12px] font-semibold inline-flex items-center justify-center gap-1.5"
                   >
                     <MessageSquare className="w-3.5 h-3.5" />
-                    Chiedi a PoliFact sul piano di {activeOppPlan.partyName}
+                    Chiedi a VotoChiaro sul piano di {activeOppPlan.partyName}
                   </button>
                 </div>
               </div>

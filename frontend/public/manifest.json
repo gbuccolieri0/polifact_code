@@ -1,21 +1,33 @@
 {
-  "name": "PoliFact",
-  "short_name": "PoliFact",
-  "description": "Verifica civica basata su fonti ufficiali",
+  "name": "VotoChiaro",
+  "short_name": "VotoChiaro",
+  "description": "Verifica video politici, leggi e voti in Parlamento su fonti ufficiali",
   "start_url": "/",
+  "scope": "/",
   "display": "standalone",
   "background_color": "#FAF9F6",
   "theme_color": "#1E3A5F",
   "icons": [
     {
-      "src": "/192/PF_blue.png",
+      "src": "/icon-192.png",
       "sizes": "192x192",
-      "type": "image/png"
+      "type": "image/png",
+      "purpose": "any maskable"
     },
     {
-      "src": "/512/PF_blue.png",
+      "src": "/icon-512.png",
       "sizes": "512x512",
-      "type": "image/png"
+      "type": "image/png",
+      "purpose": "any maskable"
     }
-  ]
+  ],
+  "share_target": {
+    "action": "/share",
+    "method": "GET",
+    "params": {
+      "title": "title",
+      "text": "text",
+      "url": "url"
+    }
+  }
 }

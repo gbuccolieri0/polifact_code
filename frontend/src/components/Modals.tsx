@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { ExternalLink } from 'lucide-react';
 import {
   CUSTOM_TOPICS_CATALOG,
   PRO_COMPARE_OPTIONS,
@@ -8,6 +9,12 @@ import {
 } from '../data/mockData';
 import { useApp } from '../context/AppContext';
 import { ApiNotFoundError, buildProTopicLive } from '../services/api';
+import {
+  AppFeedbackModalContent,
+  AuthModalContent,
+  WaitlistModalContent,
+} from './AuthAndFeedbackModals';
+import { LegalModalContent, UsageModalContent } from './LegalAndUsageModals';
 
 export const ModalsRoot: React.FC = () => {
   const {
@@ -37,6 +44,75 @@ export const ModalsRoot: React.FC = () => {
     setProError('');
     setActiveModal(null);
   };
+
+  if (activeModal.type === 'usage') {
+    return (
+      <div className="absolute inset-0 z-50 flex flex-col justify-end bg-ink/45 backdrop-blur-[1.5px]">
+        <div className="flex-1" onClick={close} />
+        <div className="animate-sheet bg-white rounded-t-3xl border-t border-hairline p-5 pb-7 max-h-[88%] overflow-y-auto no-scrollbar shadow-2xl">
+          <div className="w-10 h-1 bg-hairline rounded-full mx-auto mb-4" />
+          <UsageModalContent onClose={close} />
+        </div>
+      </div>
+    );
+  }
+
+  if (activeModal.type === 'legal') {
+    return (
+      <div className="absolute inset-0 z-50 flex flex-col justify-end bg-ink/45 backdrop-blur-[1.5px]">
+        <div className="flex-1" onClick={close} />
+        <div className="animate-sheet bg-white rounded-t-3xl border-t border-hairline p-5 pb-7 max-h-[90%] overflow-y-auto no-scrollbar shadow-2xl">
+          <div className="w-10 h-1 bg-hairline rounded-full mx-auto mb-4" />
+          <LegalModalContent initialTab={activeModal.initialTab} onClose={close} />
+        </div>
+      </div>
+    );
+  }
+
+  if (activeModal.type === 'auth') {
+    return (
+      <div className="absolute inset-0 z-50 flex flex-col justify-end bg-ink/45 backdrop-blur-[1.5px]">
+        <div className="flex-1" onClick={close} />
+        <div className="animate-sheet bg-white rounded-t-3xl border-t border-hairline p-5 pb-7 max-h-[90%] overflow-y-auto no-scrollbar shadow-2xl">
+          <div className="w-10 h-1 bg-hairline rounded-full mx-auto mb-4" />
+          <AuthModalContent
+            initialMode={activeModal.initialMode}
+            reason={activeModal.reason}
+            onClose={close}
+          />
+        </div>
+      </div>
+    );
+  }
+
+  if (activeModal.type === 'feedback') {
+    return (
+      <div className="absolute inset-0 z-50 flex flex-col justify-end bg-ink/45 backdrop-blur-[1.5px]">
+        <div className="flex-1" onClick={close} />
+        <div className="animate-sheet bg-white rounded-t-3xl border-t border-hairline p-5 pb-7 max-h-[90%] overflow-y-auto no-scrollbar shadow-2xl">
+          <div className="w-10 h-1 bg-hairline rounded-full mx-auto mb-4" />
+          <AppFeedbackModalContent onClose={close} />
+        </div>
+      </div>
+    );
+  }
+
+  if (activeModal.type === 'waitlist') {
+    return (
+      <div className="absolute inset-0 z-50 flex flex-col justify-end bg-ink/45 backdrop-blur-[1.5px]">
+        <div className="flex-1" onClick={close} />
+        <div className="animate-sheet bg-white rounded-t-3xl border-t border-hairline p-5 pb-7 max-h-[90%] overflow-y-auto no-scrollbar shadow-2xl">
+          <div className="w-10 h-1 bg-hairline rounded-full mx-auto mb-4" />
+          <WaitlistModalContent
+            planId={activeModal.planId}
+            label={activeModal.label}
+            price={activeModal.price}
+            onClose={close}
+          />
+        </div>
+      </div>
+    );
+  }
 
   if (activeModal.type === 'source') {
     const vItem = verifications[activeModal.verificationId] || VERIFICATIONS[activeModal.verificationId];
@@ -75,16 +151,35 @@ export const ModalsRoot: React.FC = () => {
           <blockquote className="border-l-2 border-tealInst pl-3 text-[12.5px] text-ink/90 leading-relaxed mb-5">
             «{s.excerpt}»
           </blockquote>
-          <button
-            type="button"
-            onClick={() => {
-              close();
-              showToast('Citazione ufficiale copiata');
-            }}
-            className="w-full py-3 rounded-xl bg-slateInst text-white text-[13px] font-semibold"
-          >
-            Copia citazione
-          </button>
+          <div className="space-y-2">
+            {s.url && (
+              <a
+                href={s.url}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="w-full py-3 px-4 rounded-xl bg-tealInst hover:bg-tealInst/90 text-white text-[13px] font-semibold flex items-center justify-center gap-1.5 transition"
+              >
+                <span>Apri fonte ufficiale ({s.domain || s.entity})</span>
+                <ExternalLink className="w-3.5 h-3.5 shrink-0" />
+              </a>
+            )}
+            <button
+              type="button"
+              onClick={() => {
+                const citation = `${s.entity} — ${s.doc} (${s.date}, ${s.code})${s.url ? ` — ${s.url}` : ''}`;
+                void navigator.clipboard?.writeText(citation).catch(() => {});
+                close();
+                showToast('Citazione ufficiale copiata');
+              }}
+              className={`w-full py-3 rounded-xl text-[13px] font-semibold transition ${
+                s.url
+                  ? 'bg-paper border border-hairline text-slateInst hover:bg-hairline/40'
+                  : 'bg-slateInst text-white'
+              }`}
+            >
+              Copia citazione
+            </button>
+          </div>
         </div>
       </div>
     );
@@ -117,14 +212,17 @@ export const ModalsRoot: React.FC = () => {
             <div className="absolute top-0 left-0 right-0 h-1.5 bg-slateInst" />
             <div className="flex items-center justify-between pt-1">
               <div className="flex items-center gap-1.5">
-                <div className="w-5 h-5 rounded-md border border-hairline overflow-hidden flex items-center justify-center bg-[#FAF9F6]">
+                <div className="w-6 h-6 rounded-md border border-hairline overflow-hidden flex items-center justify-center bg-[#FAF9F6] shrink-0">
                   <img
-                    src="/192/PF_white.png"
-                    alt="PF"
-                    className="w-full h-full object-cover scale-[1.35]"
+                    src="/icon-192.png?v=3"
+                    alt="VotoChiaro"
+                    className="w-full h-full object-contain"
                   />
                 </div>
-                <span className="font-serif font-bold text-[14px] text-ink">PoliFact</span>
+                <span className="brand-wordmark font-serif font-bold text-[14.5px]">
+                  <span className="text-slateInst">Voto</span>
+                  <span className="text-tealInst">Chiaro</span>
+                </span>
               </div>
               <span className="text-[9px] font-mono text-muted">{item.date}</span>
             </div>
@@ -150,7 +248,7 @@ export const ModalsRoot: React.FC = () => {
               <span className="truncate pr-2">
                 Fonte: <strong className="text-ink">{claim.source.entity}</strong>
               </span>
-              <span className="font-mono text-slateInst">polifact.it</span>
+              <span className="font-mono text-slateInst">votochiaro.app</span>
             </div>
           </div>
           <div className="grid grid-cols-2 gap-2.5 mt-4">
@@ -324,14 +422,14 @@ export const ModalsRoot: React.FC = () => {
                 onClick={() => selectPlan('cittadino')}
                 className="py-2 rounded-xl bg-tealInst text-white text-[11.5px] font-semibold"
               >
-                Prova Cittadino
+                Piano Cittadino
               </button>
               <button
                 type="button"
                 onClick={() => selectPlan('pro')}
                 className="py-2 rounded-xl bg-slateInst text-white text-[11.5px] font-semibold"
               >
-                Prova Pro
+                Piano Pro
               </button>
             </div>
           </div>
@@ -398,7 +496,7 @@ export const ModalsRoot: React.FC = () => {
               onClick={() => selectPlan('pro')}
               className="w-full py-2.5 rounded-xl bg-slateInst text-white text-[12px] font-semibold"
             >
-              Passa a Pro (Demo) per creare la tua sezione
+              Richiedi Piano Pro (Beta)
             </button>
           ) : (
             <form

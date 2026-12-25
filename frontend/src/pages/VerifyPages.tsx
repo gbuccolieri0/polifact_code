@@ -3,26 +3,43 @@ import {
   AlertCircle,
   ArrowRight,
   Check,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
+  ChevronUp,
+  ClipboardPaste,
+  ExternalLink,
+  FileDown,
+  FileText,
+  Info,
+  Loader2,
   Lock,
   MessageCircle,
   Play,
+  Scale,
+  Sparkles,
 } from 'lucide-react';
 import {
+  POLITICIANS,
   VERDICT_META,
   VERIFICATIONS,
 } from '../data/mockData';
 import { useApp } from '../context/AppContext';
+import { enrichPoliticianVotesLive, fetchPoliticianDetailLive } from '../services/api';
+import { exportQaPdf, exportVerificationPdf } from '../utils/exportPdf';
+import type { VoteVsWord } from '../types/polifact';
 import { GlossaryTerm, ProfileAvatarButton, ReadingModeSwitch } from '../components/CommonUI';
 import { FollowUpChat } from '../components/FollowUpChat';
+import { AiFeedbackBar } from '../components/AiFeedbackBar';
 
 export const VerifyHomePage: React.FC = () => {
   const {
     searchInput,
     setSearchInput,
     submitUniversalInput,
+    openRealSampleReel,
     limitWarningVisible,
+    limitWarningMessage,
     setLimitWarningVisible,
     openProfilePage,
     setActiveModal,
@@ -36,8 +53,34 @@ export const VerifyHomePage: React.FC = () => {
     setActiveHomeTopic,
     openTopicDossier,
     openVerification,
+    openPolitician,
+    switchTab,
     verifications,
+    showToast,
   } = useApp();
+
+  const searchInputRef = useRef<HTMLInputElement>(null);
+
+  const handlePasteFromClipboard = async () => {
+    try {
+      if (!navigator.clipboard?.readText) {
+        searchInputRef.current?.focus();
+        showToast('Tocca il campo e scegli Incolla');
+        return;
+      }
+      const clip = (await navigator.clipboard.readText()).trim();
+      if (!clip) {
+        showToast('Nessun testo negli appunti');
+        return;
+      }
+      setSearchInput(clip);
+      searchInputRef.current?.focus();
+      showToast('Incollato! Tocca Verifica');
+    } catch {
+      searchInputRef.current?.focus();
+      showToast('Tocca il campo e scegli Incolla');
+    }
+  };
 
   const feedItems = Object.values(verifications);
   const allTopics = { ...topicsCatalog, ...customUserCreatedTopics };
@@ -46,9 +89,15 @@ export const VerifyHomePage: React.FC = () => {
     : [];
   const selectedTopic = activeHomeTopic !== 'tutti' ? allTopics[activeHomeTopic] : null;
 
+  const homeVotesSpotlight = [
+    { pol: POLITICIANS.meloni, vote: POLITICIANS.meloni.votesVsWords[0] },
+    { pol: POLITICIANS.conte, vote: POLITICIANS.conte.votesVsWords[0] },
+    { pol: POLITICIANS.salvini, vote: POLITICIANS.salvini.votesVsWords[0] },
+    { pol: POLITICIANS.schlein, vote: POLITICIANS.schlein.votesVsWords[0] },
+  ].filter((x) => x.pol && x.vote);
+
   const handleTrySampleReel = () => {
-    setSearchInput('https://instagram.com/reel/Cx92kL8pQ1a');
-    submitUniversalInput('https://instagram.com/reel/Cx92kL8pQ1a');
+    openRealSampleReel();
   };
 
   const handleTrySampleQuestion = () => {
@@ -62,15 +111,16 @@ export const VerifyHomePage: React.FC = () => {
       {/* Header essenziale */}
       <header className="flex items-center justify-between mb-6">
         <div className="flex items-center gap-2.5">
-          <div className="w-9 h-9 rounded-xl border border-hairline bg-[#FAF9F6] shadow-2xs overflow-hidden flex items-center justify-center shrink-0">
+          <div className="w-9 h-9 rounded-xl border border-hairline bg-[#FAF9F6] shadow-xs overflow-hidden flex items-center justify-center shrink-0">
             <img
-              src="/192/PF_white.png"
-              alt="PoliFact logo"
-              className="w-full h-full object-cover scale-[1.35]"
+              src="/icon-192.png?v=3"
+              alt="VotoChiaro logo"
+              className="w-full h-full object-contain"
             />
           </div>
-          <span className="font-serif text-[21px] font-bold leading-none tracking-tight text-ink">
-            PoliFact
+          <span className="brand-wordmark font-serif text-[22px] font-bold tracking-tight">
+            <span className="text-slateInst">Voto</span>
+            <span className="text-tealInst">Chiaro</span>
           </span>
         </div>
         <ProfileAvatarButton />
@@ -84,7 +134,7 @@ export const VerifyHomePage: React.FC = () => {
           <span className="text-slateInst">Scopri se è vero.</span>
         </h1>
         <p className="text-[12.5px] text-muted mb-4">
-          Dati ufficiali (ISTAT, MEF, leggi) spiegati in 30 secondi.
+          Dati ufficiali (ISTAT, INPS, MEF e leggi) spiegati in 30 secondi.
         </p>
 
         <form
@@ -93,17 +143,29 @@ export const VerifyHomePage: React.FC = () => {
             submitUniversalInput();
           }}
         >
-          <div className="flex items-center gap-2 bg-white border border-hairline focus-within:border-slateInst rounded-2xl p-2 pl-3.5 shadow-[0_3px_14px_rgba(17,24,39,0.06)] transition">
+          <div className="flex items-center gap-1.5 bg-white border border-hairline focus-within:border-slateInst rounded-2xl p-2 pl-3.5 shadow-[0_3px_14px_rgba(17,24,39,0.06)] transition">
             <input
+              ref={searchInputRef}
               type="text"
               value={searchInput}
               onChange={(e) => setSearchInput(e.target.value)}
               placeholder="Incolla link Reel o fai una domanda..."
-              className="w-full bg-transparent text-[13.5px] text-ink placeholder:text-muted/70 focus:outline-none py-1.5"
+              className="w-full min-w-0 bg-transparent text-[13.5px] text-ink placeholder:text-muted/70 focus:outline-none py-1.5"
             />
+            {!searchInput.trim() && (
+              <button
+                type="button"
+                onClick={() => void handlePasteFromClipboard()}
+                title="Incolla link dagli appunti"
+                className="shrink-0 inline-flex items-center gap-1 px-2.5 py-2 rounded-xl bg-paper hover:bg-hairline/50 border border-hairline text-[11.5px] font-semibold text-slateInst transition"
+              >
+                <ClipboardPaste className="w-3.5 h-3.5 text-tealInst" />
+                <span>Incolla</span>
+              </button>
+            )}
             <button
               type="submit"
-              className="shrink-0 inline-flex items-center gap-1 px-4 py-2.5 rounded-xl bg-slateInst text-white text-[12.5px] font-semibold hover:bg-slateInst/90 transition"
+              className="shrink-0 inline-flex items-center gap-1 px-3.5 py-2.5 rounded-xl bg-slateInst text-white text-[12.5px] font-semibold hover:bg-slateInst/90 transition"
             >
               Verifica
               <ArrowRight className="w-3.5 h-3.5" />
@@ -137,11 +199,11 @@ export const VerifyHomePage: React.FC = () => {
               <AlertCircle className="w-4 h-4 text-amber-800 shrink-0 mt-0.5" />
               <div className="flex-1 min-w-0">
                 <p className="text-[12px] font-semibold text-amber-950">
-                  Hai raggiunto il limite giornaliero del Piano Free
+                  Hai raggiunto la tua quota per questo periodo
                 </p>
                 <p className="text-[11px] text-amber-900/90 mt-0.5 leading-snug">
-                  Si rinnova domani, oppure fai una{' '}
-                  <strong>ricarica una tantum (5, 10 o 20 video)</strong> senza abbonamento.
+                  {limitWarningMessage ||
+                    'Si rinnova automaticamente (l’archivio Politici e Governi resta sempre aperto), oppure sblocca più capacità con una ricarica video o un piano.'}
                 </p>
                 <div className="flex flex-wrap items-center gap-1.5 mt-2">
                   <button
@@ -177,7 +239,7 @@ export const VerifyHomePage: React.FC = () => {
         <div className="grid grid-cols-3 gap-2">
           {[
             { n: '1', title: 'Incolla o chiedi', sub: 'Un Reel o un dubbio' },
-            { n: '2', title: 'Controlliamo', sub: 'ISTAT, MEF e leggi' },
+            { n: '2', title: 'Controlliamo', sub: 'ISTAT, INPS e leggi' },
             { n: '3', title: 'Capisci subito', sub: 'Sintesi in 30 sec' },
           ].map((st) => (
             <div
@@ -193,6 +255,82 @@ export const VerifyHomePage: React.FC = () => {
           ))}
         </div>
       </section>
+
+      {/* BLOCCO IN EVIDENZA: Parole vs. Voti in Aula (il differenziatore di VotoChiaro) */}
+      {homeVotesSpotlight.length > 0 && (
+        <section className="mb-6">
+          <div className="flex items-baseline justify-between mb-2.5">
+            <div>
+              <span className="inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-tealInst">
+                <Scale className="w-3 h-3" />
+                Detto vs. Votato
+              </span>
+              <h2 className="font-serif text-[18px] font-semibold text-ink leading-tight">
+                Parole vs. Voti in Aula
+              </h2>
+            </div>
+            <button
+              type="button"
+              onClick={() => switchTab('politici', true)}
+              className="text-[11.5px] font-semibold text-slateInst hover:underline shrink-0"
+            >
+              Tutti i politici →
+            </button>
+          </div>
+
+          <div className="flex gap-2.5 overflow-x-auto no-scrollbar pb-1 -mx-4 px-4 snap-x snap-mandatory">
+            {homeVotesSpotlight.map(({ pol, vote }) => (
+              <article
+                key={`${pol.id}-${vote.topic}`}
+                onClick={() => openPolitician(pol.id, 'voti')}
+                className="snap-start shrink-0 w-[285px] bg-white rounded-2xl border border-hairline hover:border-slateInst/45 p-3.5 shadow-xs cursor-pointer transition flex flex-col justify-between gap-2.5"
+              >
+                <div>
+                  <div className="flex items-center justify-between gap-2 mb-2">
+                    <div className="min-w-0">
+                      <p className="text-[12.5px] font-bold text-ink truncate">{pol.name}</p>
+                      <p className="text-[10px] text-muted truncate">{vote.topic}</p>
+                    </div>
+                    <span
+                      className={`shrink-0 text-[10px] font-semibold px-2 py-0.5 rounded-full ${
+                        vote.alignment === 'Coerente' ? 'badge-confermato' : 'badge-impreciso'
+                      }`}
+                    >
+                      {vote.alignment}
+                    </span>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <div className="bg-paper rounded-xl px-2.5 py-2 border border-hairline/80">
+                      <p className="text-[9px] font-bold uppercase tracking-wider text-muted mb-0.5">
+                        Ha detto ({vote.saidDate.split('(')[0].trim()})
+                      </p>
+                      <p className="font-serif text-[11.5px] text-ink italic leading-snug line-clamp-2">
+                        {vote.saidQuote}
+                      </p>
+                    </div>
+                    <div className="bg-[#1E3A5F]/[0.05] rounded-xl px-2.5 py-2 border border-slateInst/15">
+                      <p className="text-[9px] font-bold uppercase tracking-wider text-slateInst mb-0.5">
+                        Ha votato in Aula
+                      </p>
+                      <p className="text-[11.5px] font-semibold text-ink leading-snug line-clamp-2">
+                        {vote.voteSimple}
+                      </p>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="flex items-center justify-between text-[10px] pt-1 border-t border-hairline/70">
+                  <span className="font-mono text-muted truncate max-w-[180px]">
+                    {vote.voteAct}
+                  </span>
+                  <span className="font-semibold text-slateInst shrink-0">Approfondisci →</span>
+                </div>
+              </article>
+            ))}
+          </div>
+        </section>
+      )}
 
       {/* Sezioni Tematiche Personalizzate (mantenute con lucchetti come richiesto) */}
       <section className="mb-6">
@@ -372,7 +510,7 @@ export const VerifyHomePage: React.FC = () => {
 };
 
 export const VerifyLoadingPage: React.FC = () => {
-  const { verifyStep, verifyStepLabel, verifyError, switchTab } = useApp();
+  const { verifyStep, verifyStepLabel, verifyError, verifyOffTopic, switchTab, setSearchInput } = useApp();
   const [simStep, setSimStep] = useState(0);
   const steps = [
     'Acquisizione audio e frame chiave del video',
@@ -381,7 +519,7 @@ export const VerifyLoadingPage: React.FC = () => {
     'Preparazione della sintesi chiara con fonti',
   ];
 
-  const isLive = verifyStep > 0 || Boolean(verifyError);
+  const isLive = verifyStep > 0 || Boolean(verifyError) || Boolean(verifyOffTopic);
   const activeStep = isLive ? verifyStep : simStep;
 
   useEffect(() => {
@@ -391,6 +529,57 @@ export const VerifyLoadingPage: React.FC = () => {
     );
     return () => timers.forEach(clearTimeout);
   }, [isLive]);
+
+  if (verifyOffTopic) {
+    return (
+      <div className="animate-view px-5 pt-12 pb-8 flex flex-col justify-center min-h-[75%]">
+        <div className="bg-white rounded-2xl border border-slateInst/25 p-5 shadow-sm space-y-3.5">
+          <div className="flex items-start gap-2.5">
+            <div className="w-8 h-8 rounded-xl bg-slateInst/10 text-slateInst flex items-center justify-center shrink-0 mt-0.5">
+              <Info className="w-4 h-4" />
+            </div>
+            <div className="min-w-0">
+              <span className="text-[10px] font-bold uppercase tracking-wider text-slateInst">
+                Contenuto fuori tema
+              </span>
+              <h2 className="font-serif text-[17.5px] font-semibold text-ink leading-snug mt-0.5">
+                Questo video non riguarda politica o dati civici
+              </h2>
+              <p className="text-[12.5px] text-muted mt-1.5 leading-relaxed">
+                {verifyOffTopic.reason}
+              </p>
+            </div>
+          </div>
+
+          {verifyOffTopic.creditRefunded && (
+            <div className="rounded-xl bg-tealInst/10 border border-tealInst/25 px-3 py-2 text-[11.5px] text-tealInst font-medium flex items-start gap-2">
+              <Check className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+              <span>
+                {verifyOffTopic.refundNote ||
+                  'Il credito utilizzato per questa verifica è stato restituito automaticamente.'}
+              </span>
+            </div>
+          )}
+
+          <p className="text-[11px] text-muted bg-paper rounded-xl border border-hairline px-3 py-2 leading-relaxed">
+            VotoChiaro verifica dichiarazioni su leggi, economia, pensioni (INPS), lavoro, sanità,
+            immigrazione, istituzioni italiane ed europee.
+          </p>
+
+          <button
+            type="button"
+            onClick={() => {
+              setSearchInput('');
+              switchTab('verifica', true);
+            }}
+            className="w-full py-2.5 rounded-xl bg-slateInst text-white text-[12.5px] font-semibold"
+          >
+            Torna alla Home e prova un altro link
+          </button>
+        </div>
+      </div>
+    );
+  }
 
   if (verifyError) {
     return (
@@ -460,6 +649,24 @@ export const VerifyLoadingPage: React.FC = () => {
   );
 };
 
+function normalizeExternalVideoUrl(raw?: string): string | null {
+  const s = (raw || '').trim();
+  if (!s || s.includes('(Archiviato)') || s.includes('Cx92kL8pQ1a')) return null;
+  if (/^https?:\/\//i.test(s)) return s;
+  if (/^(www\.)?(instagram\.com|tiktok\.com|youtu\.be|youtube\.com|x\.com|twitter\.com)\//i.test(s)) {
+    return `https://${s}`;
+  }
+  return null;
+}
+
+function extractYoutubeVideoId(url: string | null): string | null {
+  if (!url) return null;
+  const match = url.match(
+    /(?:youtube\.com\/(?:watch\?v=|shorts\/|embed\/)|youtu\.be\/)([A-Za-z0-9_-]{11})/
+  );
+  return match ? match[1] : null;
+}
+
 export const VerificationResultPage: React.FC = () => {
   const {
     verifications,
@@ -475,6 +682,9 @@ export const VerificationResultPage: React.FC = () => {
     submitFollowUp,
     followUpLoading,
     isSimple,
+    isProPlan,
+    requestPlanOrPack,
+    showToast,
     setReadingMode,
     setActiveModal,
   } = useApp();
@@ -484,6 +694,56 @@ export const VerificationResultPage: React.FC = () => {
   const isSaved = savedVerifications.includes(item.id);
   const carouselRef = useRef<HTMLDivElement>(null);
   const [slideIdx, setSlideIdx] = useState(0);
+  const [showTranscript, setShowTranscript] = useState(false);
+  const [showYoutubeEmbed, setShowYoutubeEmbed] = useState(false);
+  const [polVotes, setPolVotes] = useState<VoteVsWord[]>([]);
+  const [loadingPolVotes, setLoadingPolVotes] = useState(false);
+  const [enrichingPolVotes, setEnrichingPolVotes] = useState(false);
+
+  const originalVideoUrl = normalizeExternalVideoUrl(item.sourceUrl);
+  const youtubeId = extractYoutubeVideoId(originalVideoUrl);
+
+  useEffect(() => {
+    setSlideIdx(0);
+    setShowTranscript(false);
+    setShowYoutubeEmbed(false);
+    setPolVotes([]);
+    if (!item.politicianId) return;
+    let cancelled = false;
+    const localPol = POLITICIANS[item.politicianId];
+    if (localPol?.votesVsWords?.length) {
+      setPolVotes(localPol.votesVsWords);
+    }
+    setLoadingPolVotes(true);
+    fetchPoliticianDetailLive(item.politicianId)
+      .then((detail) => {
+        if (!cancelled && detail.votesVsWords?.length) {
+          setPolVotes(detail.votesVsWords);
+        }
+      })
+      .catch(() => {
+        // mantiene eventuale fallback locale
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingPolVotes(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [item.id, item.politicianId]);
+
+  const handleEnrichVideoPoliticianVotes = () => {
+    if (!item.politicianId || enrichingPolVotes) return;
+    setEnrichingPolVotes(true);
+    enrichPoliticianVotesLive(item.politicianId)
+      .then((updated) => {
+        setPolVotes(updated.votesVsWords || []);
+      })
+      .catch(() => {
+        // silent fallback
+      })
+      .finally(() => setEnrichingPolVotes(false));
+  };
 
   const total = item.claims.length;
 
@@ -510,19 +770,38 @@ export const VerificationResultPage: React.FC = () => {
           <span className="truncate">{canGoBack && backLabel ? backLabel : 'Home'}</span>
         </button>
         <ReadingModeSwitch />
-        <button
-          type="button"
-          onClick={() => toggleSaveVerification(item.id)}
-          className={`text-[12px] font-medium ${isSaved ? 'text-tealInst' : 'text-muted'}`}
-        >
-          {isSaved ? '★ Salvata' : '☆ Salva'}
-        </button>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            title={isProPlan ? 'Esporta scheda in PDF' : 'Export PDF (Piano Pro)'}
+            onClick={() => {
+              if (!isProPlan) {
+                requestPlanOrPack('pro', 'Piano Pro (Export PDF)', '€12,99/mese');
+                return;
+              }
+              exportVerificationPdf(item, polVotes);
+              showToast('Scheda PDF pronta: scegli "Salva come PDF"');
+            }}
+            className="inline-flex items-center gap-1 px-2 py-1 rounded-full bg-white border border-hairline hover:border-slateInst/40 text-[10.5px] font-semibold text-slateInst transition"
+          >
+            <FileDown className="w-3 h-3 text-tealInst" />
+            <span>PDF</span>
+            {!isProPlan && <Lock className="w-2.5 h-2.5 text-muted" />}
+          </button>
+          <button
+            type="button"
+            onClick={() => toggleSaveVerification(item.id)}
+            className={`text-[12px] font-medium ${isSaved ? 'text-tealInst' : 'text-muted'}`}
+          >
+            {isSaved ? '★' : '☆'}
+          </button>
+        </div>
       </div>
 
       {/* Testata Video */}
       <div className="px-4 pt-3.5 pb-3">
         <div className="bg-white rounded-2xl border border-hairline overflow-hidden shadow-xs">
-          <div className="bg-gradient-to-r from-[#1E3A5F] to-[#264A73] px-3.5 py-2.5 text-white flex items-center justify-between">
+          <div className="bg-gradient-to-r from-[#1E3A5F] to-[#264A73] px-3.5 py-2.5 text-white flex items-center justify-between gap-2">
             <div className="min-w-0">
               <div className="flex items-center gap-1.5 mb-0.5">
                 <span className="text-[10px] font-semibold bg-white/15 px-2 py-0.5 rounded-full">
@@ -535,15 +814,53 @@ export const VerificationResultPage: React.FC = () => {
               </div>
               <p className="text-[12px] text-white/90 truncate">{item.thumbLabel}</p>
             </div>
-            <div className="w-8 h-8 rounded-full bg-white/15 flex items-center justify-center shrink-0 ml-2">
-              <Play className="w-3.5 h-3.5 text-white fill-white ml-0.5" />
-            </div>
+            {originalVideoUrl ? (
+              <a
+                href={originalVideoUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="shrink-0 inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-full bg-white/15 hover:bg-white/25 text-white text-[10.5px] font-semibold transition"
+              >
+                <Play className="w-3 h-3 fill-white" />
+                <span>Guarda originale</span>
+                <ExternalLink className="w-2.5 h-2.5 opacity-85" />
+              </a>
+            ) : (
+              <div className="w-8 h-8 rounded-full bg-white/15 flex items-center justify-center shrink-0 ml-2">
+                <Play className="w-3.5 h-3.5 text-white fill-white ml-0.5" />
+              </div>
+            )}
           </div>
+
+          {youtubeId && (
+            <div className="px-3.5 py-2 bg-[#1E3A5F]/[0.04] border-b border-hairline/70">
+              <button
+                type="button"
+                onClick={() => setShowYoutubeEmbed((v) => !v)}
+                className="text-[11px] font-semibold text-slateInst inline-flex items-center gap-1 hover:underline"
+              >
+                <Play className="w-3 h-3 fill-slateInst" />
+                {showYoutubeEmbed ? 'Chiudi player YouTube' : 'Riproduci video YouTube qui'}
+              </button>
+              {showYoutubeEmbed && (
+                <div className="mt-2 rounded-xl overflow-hidden border border-hairline aspect-video bg-black">
+                  <iframe
+                    src={`https://www.youtube-nocookie.com/embed/${youtubeId}`}
+                    title={item.title}
+                    className="w-full h-full"
+                    allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                    allowFullScreen
+                  />
+                </div>
+              )}
+            </div>
+          )}
+
           <div className="px-3.5 py-2 flex items-center justify-between gap-2">
             <button
               type="button"
               disabled={!item.politicianId}
-              onClick={() => item.politicianId && openPolitician(item.politicianId)}
+              onClick={() => item.politicianId && openPolitician(item.politicianId, 'voti')}
               className="text-[13px] font-semibold text-ink hover:text-slateInst flex items-center gap-1 disabled:hover:text-ink"
             >
               {item.politicianName}
@@ -567,6 +884,40 @@ export const VerificationResultPage: React.FC = () => {
                 }`}
               />
               <span className="text-muted font-medium leading-tight">{item.coverageLabel}</span>
+            </div>
+          )}
+
+          {/* Trascrizione estratta espandibile (prova trasparente anti-link-rot) */}
+          {item.transcript && item.transcript.trim().length > 20 && (
+            <div className="border-t border-hairline/70 bg-paper/50">
+              <button
+                type="button"
+                onClick={() => setShowTranscript((v) => !v)}
+                className="w-full px-3.5 py-2 flex items-center justify-between gap-2 text-[11px] font-semibold text-slateInst hover:bg-paper transition"
+              >
+                <span className="inline-flex items-center gap-1.5">
+                  <FileText className="w-3.5 h-3.5 text-tealInst" />
+                  {showTranscript
+                    ? 'Nascondi trascrizione estratta'
+                    : 'Leggi trascrizione estratta dal video'}
+                </span>
+                {showTranscript ? (
+                  <ChevronUp className="w-3.5 h-3.5 text-muted" />
+                ) : (
+                  <ChevronDown className="w-3.5 h-3.5 text-muted" />
+                )}
+              </button>
+              {showTranscript && (
+                <div className="px-3.5 pb-3 pt-0.5 space-y-1.5">
+                  <p className="text-[11.5px] text-ink/90 leading-relaxed bg-white rounded-xl border border-hairline p-3 whitespace-pre-line">
+                    {item.transcript}
+                  </p>
+                  <p className="text-[9.5px] text-muted">
+                    Estratto automatico dall’audio del video conservato per trasparenza (anche se il
+                    post originale venisse rimosso).
+                  </p>
+                </div>
+              )}
             </div>
           )}
         </div>
@@ -805,6 +1156,159 @@ export const VerificationResultPage: React.FC = () => {
         ))}
       </div>
 
+      {/* Link reali alle fonti ufficiali consultate nel video */}
+      {item.sourceLinks && item.sourceLinks.length > 0 && (
+        <section className="mx-4 mt-4 bg-white rounded-2xl border border-hairline p-3.5 shadow-xs">
+          <p className="text-[10px] font-bold uppercase tracking-wider text-tealInst mb-2">
+            Fonti ufficiali verificabili
+          </p>
+          <div className="flex flex-wrap gap-1.5">
+            {item.sourceLinks.map((lnk) => (
+              <a
+                key={lnk.url}
+                href={lnk.url}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1 text-[11px] font-medium text-slateInst bg-paper hover:bg-slateInst/10 border border-hairline hover:border-slateInst/35 px-2.5 py-1 rounded-full transition max-w-full"
+              >
+                <span className="truncate max-w-[200px]">{lnk.title}</span>
+                <ExternalLink className="w-3 h-3 shrink-0 text-tealInst" />
+              </a>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {/* Cross-check automatico "Parole vs. Voti in Aula" per il politico del video */}
+      {item.politicianId && (
+        <section className="mx-4 mt-4 bg-white rounded-2xl border border-slateInst/25 p-3.5 shadow-xs space-y-2.5">
+          <div className="flex items-center justify-between gap-2">
+            <div>
+              <span className="inline-flex items-center gap-1 text-[9.5px] font-bold uppercase tracking-wider text-tealInst">
+                <Scale className="w-3 h-3" />
+                Cross-check Parlamento
+              </span>
+              <h3 className="font-serif text-[15.5px] font-bold text-ink leading-tight mt-0.5">
+                Come vota {item.politicianName} in Aula
+              </h3>
+            </div>
+            <button
+              type="button"
+              onClick={() => openPolitician(item.politicianId, 'voti')}
+              className="text-[11px] font-semibold text-slateInst hover:underline shrink-0"
+            >
+              Tutti i voti →
+            </button>
+          </div>
+
+          {polVotes.length > 0 ? (
+            <div className="space-y-2">
+              {polVotes.slice(0, 2).map((vw) => (
+                <div
+                  key={vw.topic}
+                  className="bg-paper rounded-xl border border-hairline p-3 space-y-2"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[12px] font-semibold text-slateInst">{vw.topic}</span>
+                    <span
+                      className={`text-[10px] font-semibold px-2 py-0.5 rounded-full shrink-0 ${
+                        vw.alignment === 'Coerente' ? 'badge-confermato' : 'badge-impreciso'
+                      }`}
+                    >
+                      {vw.alignment}
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    <div className="bg-white rounded-lg p-2 border border-hairline">
+                      <p className="text-[9px] uppercase font-bold text-muted mb-0.5">Ha detto</p>
+                      <p className="font-serif text-[11px] text-ink italic leading-snug line-clamp-3">
+                        {vw.saidQuote}
+                      </p>
+                    </div>
+                    <div className="bg-white rounded-lg p-2 border border-slateInst/20">
+                      <p className="text-[9px] uppercase font-bold text-slateInst mb-0.5">
+                        Ha votato
+                      </p>
+                      <p className="text-[11px] font-semibold text-ink leading-snug line-clamp-3">
+                        {vw.voteSimple}
+                      </p>
+                    </div>
+                  </div>
+                  <div className="flex items-center justify-between gap-2 text-[10px] pt-1">
+                    <span className="font-mono text-muted truncate">{vw.voteAct}</span>
+                    {vw.sourceUrl && (
+                      <a
+                        href={vw.sourceUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 font-semibold text-tealInst hover:underline shrink-0"
+                      >
+                        Atto ufficiale
+                        <ExternalLink className="w-2.5 h-2.5" />
+                      </a>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+          ) : loadingPolVotes ? (
+            <div className="flex items-center gap-2 text-[11.5px] text-muted py-1">
+              <Loader2 className="w-3.5 h-3.5 animate-spin text-slateInst" />
+              Controllo archivio voti parlamentari…
+            </div>
+          ) : (
+            <div className="bg-paper rounded-xl border border-hairline p-3 space-y-2">
+              <p className="text-[11.5px] text-muted leading-snug">
+                Vuoi confrontare le dichiarazioni di <strong>{item.politicianName}</strong> con i
+                suoi voti reali registrati su Camera e Senato?
+              </p>
+              <button
+                type="button"
+                disabled={enrichingPolVotes}
+                onClick={handleEnrichVideoPoliticianVotes}
+                className="w-full py-2 px-3 rounded-xl bg-slateInst text-white text-[11.5px] font-semibold inline-flex items-center justify-center gap-1.5 disabled:opacity-70"
+              >
+                {enrichingPolVotes ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    Ricerca atti su Camera e Senato…
+                  </>
+                ) : (
+                  <>
+                    <Sparkles className="w-3.5 h-3.5" />
+                    Cerca confronti Parole vs. Voti
+                  </>
+                )}
+              </button>
+            </div>
+          )}
+        </section>
+      )}
+
+      {/* Trasparenza EU AI Act (Art. 50) */}
+      <div className="mx-4 mt-4 rounded-xl bg-paper border border-hairline px-3 py-2 flex items-center justify-between gap-2 text-[10.5px] text-muted">
+        <span className="inline-flex items-center gap-1.5 min-w-0">
+          <Info className="w-3.5 h-3.5 text-slateInst shrink-0" />
+          <span className="truncate">
+            Analisi generata da AI su documenti ufficiali (EU AI Act, Art. 50)
+          </span>
+        </span>
+        <button
+          type="button"
+          onClick={() => setActiveModal({ type: 'legal', initialTab: 'terms' })}
+          className="text-tealInst font-semibold hover:underline shrink-0"
+        >
+          Info
+        </button>
+      </div>
+
+      <AiFeedbackBar
+        targetType="reel"
+        targetId={item.id}
+        question={item.title}
+        className="mx-4 mt-2.5"
+      />
+
       {/* Argomenti di approfondimento suggeriti per il video (identici alla pagina Q&A!) */}
       {(() => {
         const videoTopics =
@@ -844,6 +1348,7 @@ export const VerificationResultPage: React.FC = () => {
 export const QaResultPage: React.FC = () => {
   const {
     currentQa,
+    qaFollowUps,
     switchTab,
     canGoBack,
     backLabel,
@@ -851,6 +1356,10 @@ export const QaResultPage: React.FC = () => {
     handleDeepLink,
     submitFollowUp,
     followUpLoading,
+    isProPlan,
+    requestPlanOrPack,
+    showToast,
+    setActiveModal,
   } = useApp();
   if (!currentQa) return <VerifyHomePage />;
 
@@ -866,7 +1375,22 @@ export const QaResultPage: React.FC = () => {
           <span className="truncate">{canGoBack && backLabel ? backLabel : 'Nuova ricerca'}</span>
         </button>
         <span className="text-[12px] font-semibold text-ink">Risposta Breve</span>
-        <span className="w-14" />
+        <button
+          type="button"
+          onClick={() => {
+            if (!isProPlan) {
+              requestPlanOrPack('pro', 'Piano Pro (Export PDF)', '€12,99/mese');
+              return;
+            }
+            exportQaPdf(currentQa, qaFollowUps);
+            showToast('Scheda PDF pronta: scegli "Salva come PDF"');
+          }}
+          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-white border border-hairline hover:border-slateInst/40 text-[10.5px] font-semibold text-slateInst transition"
+        >
+          <FileDown className="w-3 h-3 text-tealInst" />
+          <span>PDF</span>
+          {!isProPlan && <Lock className="w-2.5 h-2.5 text-muted" />}
+        </button>
       </div>
 
       <div className="px-4 pt-4">
@@ -893,22 +1417,74 @@ export const QaResultPage: React.FC = () => {
             ))}
           </ul>
 
-          {currentQa.sourcesUsed && currentQa.sourcesUsed.length > 0 && (
-            <div className="mt-3.5 pt-3 border-t border-hairline flex flex-wrap items-center gap-1.5">
-              <span className="text-[10px] font-bold uppercase tracking-wider text-muted mr-0.5">
-                Fonti:
+          {currentQa.sourceLinks && currentQa.sourceLinks.length > 0 ? (
+            <div className="mt-3.5 pt-3 border-t border-hairline space-y-1.5">
+              <span className="text-[10px] font-bold uppercase tracking-wider text-tealInst block">
+                Fonti ufficiali (clicca per aprire)
               </span>
-              {currentQa.sourcesUsed.map((src) => (
-                <span
-                  key={src}
-                  className="text-[10px] font-medium text-slateInst bg-paper border border-hairline px-2 py-0.5 rounded-full"
-                >
-                  {src}
-                </span>
-              ))}
+              <div className="flex flex-wrap gap-1.5">
+                {currentQa.sourceLinks.map((lnk) => (
+                  <a
+                    key={lnk.url}
+                    href={lnk.url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1 text-[10.5px] font-medium text-slateInst bg-paper hover:bg-slateInst/10 border border-hairline hover:border-slateInst/40 px-2.5 py-1 rounded-full transition max-w-full"
+                  >
+                    <span className="truncate max-w-[210px]">{lnk.title}</span>
+                    {lnk.domain && (
+                      <span className="text-[9.5px] text-muted hidden sm:inline">
+                        ({lnk.domain})
+                      </span>
+                    )}
+                    <ExternalLink className="w-3 h-3 shrink-0 text-tealInst" />
+                  </a>
+                ))}
+              </div>
             </div>
+          ) : (
+            currentQa.sourcesUsed &&
+            currentQa.sourcesUsed.length > 0 && (
+              <div className="mt-3.5 pt-3 border-t border-hairline flex flex-wrap items-center gap-1.5">
+                <span className="text-[10px] font-bold uppercase tracking-wider text-muted mr-0.5">
+                  Fonti:
+                </span>
+                {currentQa.sourcesUsed.map((src) => (
+                  <span
+                    key={src}
+                    className="text-[10px] font-medium text-slateInst bg-paper border border-hairline px-2 py-0.5 rounded-full"
+                  >
+                    {src}
+                  </span>
+                ))}
+              </div>
+            )
           )}
         </div>
+
+        {/* Trasparenza EU AI Act (Art. 50) */}
+        <div className="mb-2.5 rounded-xl bg-paper border border-hairline px-3 py-2 flex items-center justify-between gap-2 text-[10.5px] text-muted">
+          <span className="inline-flex items-center gap-1.5 min-w-0">
+            <Info className="w-3.5 h-3.5 text-slateInst shrink-0" />
+            <span className="truncate">
+              Analisi generata da AI su documenti ufficiali (EU AI Act, Art. 50)
+            </span>
+          </span>
+          <button
+            type="button"
+            onClick={() => setActiveModal({ type: 'legal', initialTab: 'terms' })}
+            className="text-tealInst font-semibold hover:underline shrink-0"
+          >
+            Info
+          </button>
+        </div>
+
+        <AiFeedbackBar
+          targetType="qa"
+          targetId={currentQa.question.slice(0, 40)}
+          question={currentQa.question}
+          className="mb-4"
+        />
 
         {currentQa.followUpTopics && currentQa.followUpTopics.length > 0 && (
           <section className="mb-4">

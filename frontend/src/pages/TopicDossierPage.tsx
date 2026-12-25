@@ -4,9 +4,12 @@ import {
   BarChart3,
   ChevronLeft,
   ChevronRight,
+  ExternalLink,
+  FileDown,
   FileText,
   Landmark,
   Loader2,
+  Lock,
   MessageSquare,
   RefreshCw,
   Sparkles,
@@ -15,6 +18,7 @@ import {
 import { VERDICT_META, VERIFICATIONS } from '../data/mockData';
 import { useApp } from '../context/AppContext';
 import { enrichTopicLive } from '../services/api';
+import { exportTopicPdf } from '../utils/exportPdf';
 import { ReadingModeSwitch } from '../components/CommonUI';
 
 type DossierTab = 'dati' | 'leggi' | 'governi' | 'domande';
@@ -38,6 +42,8 @@ export const TopicDossierPage: React.FC = () => {
     backLabel,
     goBack,
     isSimple,
+    isProPlan,
+    requestPlanOrPack,
     handleDeepLink,
     openVerification,
     submitUniversalInput,
@@ -103,16 +109,33 @@ export const TopicDossierPage: React.FC = () => {
           <span className="truncate">{canGoBack && backLabel ? backLabel : 'Home'}</span>
         </button>
         <ReadingModeSwitch />
-        <button
-          type="button"
-          disabled={refreshing}
-          onClick={handleRefreshDossier}
-          title="Aggiorna novità ufficiali"
-          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-white border border-hairline text-[10.5px] font-semibold text-slateInst hover:border-slateInst/40 disabled:opacity-60 shrink-0"
-        >
-          <RefreshCw className={`w-3 h-3 ${refreshing ? 'animate-spin' : ''}`} />
-          {refreshing ? 'Aggiorno…' : 'Aggiorna'}
-        </button>
+        <div className="flex items-center gap-1.5 shrink-0">
+          <button
+            type="button"
+            onClick={() => {
+              if (!isProPlan) {
+                requestPlanOrPack('pro', 'Piano Pro (Export PDF)', '€12,99/mese');
+                return;
+              }
+              exportTopicPdf(topic);
+              showToast('Dossier PDF pronto: scegli "Salva come PDF"');
+            }}
+            className="inline-flex items-center gap-1 px-2 py-1 rounded-full bg-white border border-hairline text-[10.5px] font-semibold text-slateInst hover:border-slateInst/40"
+          >
+            <FileDown className="w-3 h-3 text-tealInst" />
+            <span>PDF</span>
+            {!isProPlan && <Lock className="w-2.5 h-2.5 text-muted" />}
+          </button>
+          <button
+            type="button"
+            disabled={refreshing}
+            onClick={handleRefreshDossier}
+            title="Aggiorna novità ufficiali"
+            className="inline-flex items-center gap-1 px-2 py-1 rounded-full bg-white border border-hairline text-[10.5px] font-semibold text-slateInst hover:border-slateInst/40 disabled:opacity-60"
+          >
+            <RefreshCw className={`w-3 h-3 ${refreshing ? 'animate-spin' : ''}`} />
+          </button>
+        </div>
       </div>
 
       <div className="px-4 pt-4 space-y-3">
@@ -130,9 +153,22 @@ export const TopicDossierPage: React.FC = () => {
             {topic.name}
           </h1>
           <p className="text-[12px] text-muted mt-1 leading-relaxed">{topic.desc}</p>
-          <p className="text-[10.5px] font-medium text-slateInst mt-2.5 pt-2.5 border-t border-hairline/70">
-            Fonti ufficiali: {topic.source}
-          </p>
+          <div className="mt-2.5 pt-2.5 border-t border-hairline/70 flex items-center justify-between gap-2 flex-wrap">
+            <p className="text-[10.5px] font-medium text-slateInst">
+              Fonti ufficiali: {topic.source}
+            </p>
+            {topic.sourceUrl && (
+              <a
+                href={topic.sourceUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1 text-[10.5px] font-semibold text-tealInst hover:underline shrink-0"
+              >
+                Apri portale dati
+                <ExternalLink className="w-3 h-3" />
+              </a>
+            )}
+          </div>
         </section>
 
         {/* 4 Tab Tematici del Dossier */}
