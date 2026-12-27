@@ -11,6 +11,7 @@ import {
   ExternalLink,
   FileDown,
   FileText,
+  History,
   Info,
   Loader2,
   Lock,
@@ -56,6 +57,7 @@ export const VerifyHomePage: React.FC = () => {
     openPolitician,
     switchTab,
     verifications,
+    qaHistory,
     showToast,
   } = useApp();
 
@@ -123,7 +125,21 @@ export const VerifyHomePage: React.FC = () => {
             <span className="text-tealInst">Chiaro</span>
           </span>
         </div>
-        <ProfileAvatarButton />
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setActiveModal({ type: 'history' })}
+            aria-label="Cronologia domande e chat"
+            title="Le tue domande e chat"
+            className="relative w-9 h-9 rounded-full bg-white border border-hairline hover:border-slateInst/40 flex items-center justify-center text-slateInst shadow-xs transition shrink-0"
+          >
+            <History className="w-4 h-4" />
+            {qaHistory.length > 0 && (
+              <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-tealInst ring-2 ring-white" />
+            )}
+          </button>
+          <ProfileAvatarButton />
+        </div>
       </header>
 
       {/* PUNTO 1 — Hero immediato + Barra unica pulita + 2 esempi pronti */}

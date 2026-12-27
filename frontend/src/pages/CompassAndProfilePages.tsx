@@ -3,6 +3,8 @@ import {
   BarChart3,
   ChevronLeft,
   ChevronRight,
+  Download,
+  History,
   LogOut,
   MessageSquarePlus,
   ShieldCheck,
@@ -10,6 +12,7 @@ import {
 import { POLITICIANS, TOPUP_PACKS, VERIFICATIONS } from '../data/mockData';
 import { useApp } from '../context/AppContext';
 import { adminFetchOverviewLive, type AdminOverviewResponse } from '../services/api';
+import { usePwaInstall } from '../hooks/usePwaInstall';
 import type { PlanId } from '../types/polifact';
 import { ProfileAvatarButton } from '../components/CommonUI';
 
@@ -24,7 +27,10 @@ export const CompassPage: React.FC = () => {
     setActiveModal,
     notifyComingSoon,
     toggleNotifyComingSoon,
+    showToast,
   } = useApp();
+  const { isStandalone, isIos, isAndroid, canPrompt, triggerInstall } = usePwaInstall();
+  const [showCompassInstallHelp, setShowCompassInstallHelp] = useState(false);
 
   const savedList = savedVerifications
     .map((id) => verifications[id] || VERIFICATIONS[id])
@@ -189,7 +195,60 @@ export const CompassPage: React.FC = () => {
         </button>
       </section>
 
-      <footer className="pt-1 pb-2 text-center text-[11px] text-muted flex items-center justify-center gap-3">
+      {!isStandalone && showCompassInstallHelp && (
+        <div className="animate-view bg-white rounded-2xl border border-tealInst/30 p-3.5 text-[11.5px] text-ink space-y-1.5 shadow-xs">
+          <div className="flex items-center justify-between">
+            <span className="font-semibold text-slateInst">Come installare VotoChiaro</span>
+            <button
+              type="button"
+              onClick={() => setShowCompassInstallHelp(false)}
+              className="text-muted text-xs px-1"
+            >
+              ✕
+            </button>
+          </div>
+          {isIos ? (
+            <p className="text-muted leading-snug">
+              Su <strong>Safari (iPhone/iPad)</strong>: tocca <strong>Condividi</strong> (icona ↑ in
+              basso) → <strong>Aggiungi alla schermata Home</strong> → <strong>Aggiungi</strong>.
+            </p>
+          ) : isAndroid ? (
+            <p className="text-muted leading-snug">
+              Su <strong>Chrome (Android)</strong>: tocca <strong>⋮</strong> in alto a destra →{' '}
+              <strong>Installa app</strong> (o <em>Aggiungi a schermata Home</em>). Così potrai
+              anche condividere i Reel direttamente verso VotoChiaro.
+            </p>
+          ) : (
+            <p className="text-muted leading-snug">
+              Clicca l’icona <strong>Installa</strong> nella barra degli indirizzi (o dal menu del
+              browser → <em>Salva e condividi → Installa app</em>).
+            </p>
+          )}
+        </div>
+      )}
+
+      <footer className="pt-1 pb-2 text-center text-[11px] text-muted flex flex-wrap items-center justify-center gap-x-3 gap-y-1">
+        {!isStandalone && (
+          <>
+            <button
+              type="button"
+              onClick={async () => {
+                if (canPrompt) {
+                  const res = await triggerInstall();
+                  if (res === 'accepted') showToast('VotoChiaro installata!');
+                  else if (res === 'manual') setShowCompassInstallHelp(true);
+                } else {
+                  setShowCompassInstallHelp((v) => !v);
+                }
+              }}
+              className="inline-flex items-center gap-1 font-semibold text-tealInst hover:underline"
+            >
+              <Download className="w-3 h-3" />
+              Installa app
+            </button>
+            <span>•</span>
+          </>
+        )}
         <button
           type="button"
           onClick={() => setActiveModal({ type: 'legal', initialTab: 'privacy' })}
@@ -220,6 +279,7 @@ export const ProfilePage: React.FC = () => {
     isAdmin,
     user,
     userInitials,
+    qaHistory,
     updateUserProfile,
     selectPlan,
     extraVideoCredits,
@@ -227,7 +287,10 @@ export const ProfilePage: React.FC = () => {
     adminSwitchPlan,
     logout,
     setActiveModal,
+    showToast,
   } = useApp();
+  const { isStandalone, isIos, isAndroid, canPrompt, triggerInstall } = usePwaInstall();
+  const [showInstallGuide, setShowInstallGuide] = useState(false);
 
   const [name, setName] = useState(user.name);
   const [email, setEmail] = useState(user.email);
@@ -590,8 +653,31 @@ export const ProfilePage: React.FC = () => {
           </p>
         </section>
 
-        {/* Voci compatte (stile Gemini): Utilizzo nascosto di default + Privacy/GDPR + Feedback */}
+        {/* Voci compatte (stile Gemini): Cronologia + Utilizzo nascosto + Privacy/GDPR + Feedback */}
         <section className="bg-white rounded-2xl border border-hairline overflow-hidden shadow-xs divide-y divide-hairline">
+          <button
+            type="button"
+            onClick={() => setActiveModal({ type: 'history' })}
+            className="w-full px-4 py-3.5 flex items-center justify-between gap-3 hover:bg-paper/70 transition text-left"
+          >
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="w-8 h-8 rounded-xl bg-slateInst/10 text-slateInst flex items-center justify-center shrink-0">
+                <History className="w-4 h-4" />
+              </div>
+              <div className="min-w-0">
+                <p className="text-[13px] font-semibold text-ink">Le tue domande & chat</p>
+                <p className="text-[11px] text-muted truncate">
+                  {qaHistory.length > 0
+                    ? `${qaHistory.length} ${
+                        qaHistory.length === 1 ? 'conversazione salvata' : 'conversazioni salvate'
+                      } • Riprendi il discorso`
+                    : 'Riguarda e continua le tue domande passate'}
+                </p>
+              </div>
+            </div>
+            <ChevronRight className="w-4 h-4 text-muted shrink-0" />
+          </button>
+
           <button
             type="button"
             onClick={() => setActiveModal({ type: 'usage' })}
@@ -610,6 +696,67 @@ export const ProfilePage: React.FC = () => {
             </div>
             <ChevronRight className="w-4 h-4 text-muted shrink-0" />
           </button>
+
+          {!isStandalone && (
+            <div>
+              <button
+                type="button"
+                onClick={async () => {
+                  if (canPrompt) {
+                    const res = await triggerInstall();
+                    if (res === 'accepted') {
+                      showToast('VotoChiaro installata sulla schermata Home!');
+                    } else if (res === 'manual') {
+                      setShowInstallGuide(true);
+                    }
+                  } else {
+                    setShowInstallGuide((v) => !v);
+                  }
+                }}
+                className="w-full px-4 py-3.5 flex items-center justify-between gap-3 hover:bg-paper/70 transition text-left"
+              >
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="w-8 h-8 rounded-xl bg-tealInst/10 text-tealInst flex items-center justify-center shrink-0">
+                    <Download className="w-4 h-4" />
+                  </div>
+                  <div className="min-w-0">
+                    <p className="text-[13px] font-semibold text-ink">Installa l’app sul telefono</p>
+                    <p className="text-[11px] text-muted truncate">
+                      {canPrompt
+                        ? 'Aggiungi VotoChiaro alla schermata Home in 1 tap'
+                        : 'Apri come app e condividi i Reel più velocemente'}
+                    </p>
+                  </div>
+                </div>
+                <ChevronRight className="w-4 h-4 text-muted shrink-0" />
+              </button>
+
+              {showInstallGuide && (
+                <div className="animate-view mx-4 mb-3.5 rounded-xl bg-paper border border-hairline p-3 text-[11.5px] text-muted leading-snug space-y-1">
+                  {isIos ? (
+                    <p>
+                      <strong className="text-ink">iPhone / iPad (Safari):</strong> tocca{' '}
+                      <strong>Condividi</strong> (icona ↑ in basso) →{' '}
+                      <strong>Aggiungi alla schermata Home</strong> → <strong>Aggiungi</strong>.
+                    </p>
+                  ) : isAndroid ? (
+                    <p>
+                      <strong className="text-ink">Android (Chrome):</strong> tocca{' '}
+                      <strong>⋮</strong> in alto a destra → <strong>Installa app</strong> (o{' '}
+                      <em>Aggiungi a schermata Home</em>). Una volta installata, potrai inviare
+                      Reel direttamente da Instagram/TikTok con <em>Condividi → VotoChiaro</em>.
+                    </p>
+                  ) : (
+                    <p>
+                      <strong className="text-ink">Desktop (Chrome / Edge):</strong> clicca l’icona{' '}
+                      <strong>Installa</strong> nella barra degli indirizzi oppure apri il menu del
+                      browser → <em>Salva e condividi → Installa app</em>.
+                    </p>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
 
           <button
             type="button"

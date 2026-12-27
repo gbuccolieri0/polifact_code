@@ -10,6 +10,7 @@ from app.core.auth import CurrentUser, get_current_user, get_optional_user
 from app.core.config import get_settings
 from app.core.firestore_client import (
     check_and_consume_enrich_quota,
+    clear_qa_history,
     compute_usage_summary,
     get_db,
     get_or_create_user,
@@ -441,8 +442,9 @@ def update_me(
 
 @router.delete("/me")
 def delete_me(user: CurrentUser = Depends(get_current_user)) -> dict[str, bool]:
-    """Diritto alla cancellazione GDPR (art. 17): rimuove profilo Firestore e account Firebase Auth."""
+    """Diritto alla cancellazione GDPR (art. 17): rimuove cronologia, profilo Firestore e account Firebase Auth."""
     db = get_db()
+    clear_qa_history(user.uid)
     db.collection("users").document(user.uid).delete()
     try:
         firebase_auth.delete_user(user.uid)

@@ -10,6 +10,7 @@ import type {
   Politician,
   PoliticiansListResponse,
   QaAnswer,
+  QaHistoryItem,
   UsageSummary,
   VerificationItem,
 } from '../types/polifact';
@@ -311,7 +312,8 @@ export async function sendFollowUpLive(
   contextId: string,
   question: string,
   pageTopic = '',
-  history: { q: string; a: string }[] = []
+  history: { q: string; a: string }[] = [],
+  opts?: { threadId?: string | null; title?: string | null }
 ): Promise<Omit<FollowUpMessage, 'q'> & { guestTrial?: GuestTrialInfo }> {
   return apiFetch<Omit<FollowUpMessage, 'q'> & { guestTrial?: GuestTrialInfo }>('/api/v1/followup', {
     method: 'POST',
@@ -321,7 +323,26 @@ export async function sendFollowUpLive(
       question,
       page_topic: pageTopic,
       history,
+      thread_id: opts?.threadId || undefined,
+      title: opts?.title || undefined,
     }),
+  });
+}
+
+export async function fetchQaHistoryLive(limit = 40): Promise<QaHistoryItem[]> {
+  const res = await apiFetch<{ items?: QaHistoryItem[] }>(`/api/v1/qa-history?limit=${limit}`);
+  return Array.isArray(res?.items) ? res.items : [];
+}
+
+export async function deleteQaHistoryItemLive(threadId: string): Promise<{ deleted: boolean }> {
+  return apiFetch<{ deleted: boolean }>(`/api/v1/qa-history/${encodeURIComponent(threadId)}`, {
+    method: 'DELETE',
+  });
+}
+
+export async function clearQaHistoryLive(): Promise<{ cleared: boolean; deleted?: number }> {
+  return apiFetch<{ cleared: boolean; deleted?: number }>('/api/v1/qa-history', {
+    method: 'DELETE',
   });
 }
 

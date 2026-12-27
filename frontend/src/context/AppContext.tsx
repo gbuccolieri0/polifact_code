@@ -12,11 +12,14 @@ import {
   ApiAuthError,
   ApiLimitError,
   askQuestionLive,
+  clearQaHistoryLive,
   deleteMeLive,
+  deleteQaHistoryItemLive,
   fetchFeedLive,
   fetchGovernmentsLive,
   fetchMeLive,
   fetchOppositionPlansLive,
+  fetchQaHistoryLive,
   fetchTopicsLive,
   fetchVerificationByIdLive,
   patchMeLive,
@@ -38,6 +41,7 @@ import type {
   PoliticianDetailTab,
   PoliticianListItem,
   QaAnswer,
+  QaHistoryItem,
   ReadingMode,
   TabId,
   UsageSummary,
@@ -52,6 +56,7 @@ export type ActiveModal =
   | { type: 'topup' }
   | { type: 'topics' }
   | { type: 'usage' }
+  | { type: 'history' }
   | { type: 'legal'; initialTab?: 'privacy' | 'terms' }
   | { type: 'auth'; initialMode?: 'login' | 'signup' | 'reset'; reason?: string }
   | { type: 'feedback' }
@@ -249,9 +254,15 @@ interface AppContextValue {
   openVerification: (id: string, withLoading?: boolean) => void;
   handleDeepLink: (dl: DeepLinkItem) => void;
 
-  // Follow-up chats
+  // Follow-up chats & Cronologia domande
   reelFollowUps: Record<string, FollowUpMessage[]>;
   qaFollowUps: FollowUpMessage[];
+  qaHistory: QaHistoryItem[];
+  qaHistoryLoading: boolean;
+  refreshQaHistory: () => Promise<void>;
+  openHistoryThread: (item: QaHistoryItem) => void;
+  deleteHistoryThread: (threadId: string) => Promise<void>;
+  clearAllHistory: () => Promise<void>;
   followUpLoading: boolean;
   pendingFollowUpQuestion: string | null;
   submitFollowUp: (mode: 'reel' | 'qa', contextId: string, question: string) => void;
@@ -401,13 +412,60 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   );
   const [currentVerificationId, setCurrentVerificationId] = useState(initSnap.currentVerificationId);
   const [currentQa, setCurrentQa] = useState<QaAnswer | null>(null);
+  const [currentQaThreadId, setCurrentQaThreadId] = useState<string | null>(null);
   const [currentTopicId, setCurrentTopicId] = useState<string | null>(initSnap.currentTopicId);
   const [searchInput, setSearchInput] = useState('');
 
   const [reelFollowUps, setReelFollowUps] = useState<Record<string, FollowUpMessage[]>>({});
   const [qaFollowUps, setQaFollowUps] = useState<FollowUpMessage[]>([]);
+  const [qaHistoryLoading, setQaHistoryLoading] = useState(false);
+  const [qaHistory, setQaHistory] = useState<QaHistoryItem[]>(() => {
+    try {
+      const raw = window.localStorage.getItem('votochiaro_qa_history');
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) return parsed.slice(0, 20);
+      }
+    } catch {
+      // ignore
+    }
+    return [];
+  });
   const [followUpLoading, setFollowUpLoading] = useState(false);
   const [pendingFollowUpQuestion, setPendingFollowUpQuestion] = useState<string | null>(null);
+
+  const persistLocalQaHistory = (items: QaHistoryItem[]) => {
+    try {
+      window.localStorage.setItem('votochiaro_qa_history', JSON.stringify(items.slice(0, 20)));
+    } catch {
+      // ignore
+    }
+  };
+
+  const hydrateReelFollowUpsFromHistory = (items: QaHistoryItem[]) => {
+    const map: Record<string, FollowUpMessage[]> = {};
+    for (const it of items) {
+      if (it.mode === 'reel' && it.verificationId && Array.isArray(it.followUps) && it.followUps.length > 0) {
+        map[it.verificationId] = it.followUps;
+      }
+    }
+    if (Object.keys(map).length > 0) {
+      setReelFollowUps((prev) => ({ ...map, ...prev }));
+    }
+  };
+
+  const refreshQaHistory = async () => {
+    setQaHistoryLoading(true);
+    try {
+      const items = await fetchQaHistoryLive(40);
+      setQaHistory(items);
+      hydrateReelFollowUpsFromHistory(items);
+    } catch {
+      // mantiene cache locale se offline
+    } finally {
+      setQaHistoryLoading(false);
+    }
+  };
 
   const [politiciView, setPoliticiViewState] = useState<'list' | 'detail'>(initSnap.politiciView);
   const [currentPoliticianId, setCurrentPoliticianId] = useState<string | null>(
@@ -680,6 +738,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             // Mantiene dati Firebase Auth di base se backend momentaneamente offline
           })
           .finally(() => setAuthLoading(false));
+        void refreshQaHistory();
       } else {
         setIsAuthenticated(false);
         setIsAdmin(false);
@@ -689,6 +748,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setMonthlyQaUsed(0);
         setUsageSummary({ todayPct: 0, weeklyPct: 0, videosMonthPct: 0, qaMonthPct: 0 });
         setExtraVideoCredits(0);
+        try {
+          const raw = window.localStorage.getItem('votochiaro_qa_history');
+          const parsed = raw ? JSON.parse(raw) : [];
+          setQaHistory(Array.isArray(parsed) ? parsed.slice(0, 20) : []);
+        } catch {
+          setQaHistory([]);
+        }
         setAuthLoading(false);
       }
     });
@@ -792,6 +858,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const deleteAccount = async () => {
     try {
       await deleteMeLive();
+      setQaHistory([]);
+      setCurrentQaThreadId(null);
+      persistLocalQaHistory([]);
     } catch {
       // procede comunque col sign-out locale
     }
@@ -1026,6 +1095,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         });
     } else {
       setQaFollowUps([]);
+      setCurrentQaThreadId(null);
       setCurrentQa({
         question: val,
         badge: 'Verifica in corso su fonti ufficiali…',
@@ -1045,7 +1115,24 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
               showToast('Ultima domanda gratuita usata • Registrati gratis per continuare');
             }
           }
+          const tid = liveAnswer.threadId || `local-${Date.now()}`;
+          const nowIso = new Date().toISOString();
+          setCurrentQaThreadId(tid);
           setCurrentQa(liveAnswer);
+          const newEntry: QaHistoryItem = {
+            id: tid,
+            mode: 'qa',
+            question: liveAnswer.question || val,
+            answer: liveAnswer,
+            followUps: [],
+            createdAt: nowIso,
+            updatedAt: nowIso,
+          };
+          setQaHistory((prev) => {
+            const next = [newEntry, ...prev.filter((x) => x.id !== tid)].slice(0, 40);
+            if (!isAuthenticated) persistLocalQaHistory(next);
+            return next;
+          });
           if (isAuthenticated) void refreshUserProfile();
         })
         .catch((err) => {
@@ -1115,17 +1202,61 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
 
     const appendMsg = (reply: Omit<FollowUpMessage, 'q'>) => {
-      const msg: FollowUpMessage = { q: cleanQ, ...reply };
+      const nowIso = new Date().toISOString();
+      const msg: FollowUpMessage = { q: cleanQ, ...reply, createdAt: nowIso };
       if (mode === 'reel') {
         setReelFollowUps((prev) => ({ ...prev, [contextId]: [...(prev[contextId] || []), msg] }));
+        const v = verifications[contextId] || VERIFICATIONS[contextId];
+        const reelTid = `reel_${contextId}`;
+        setQaHistory((prev) => {
+          const existing = prev.find((x) => x.id === reelTid);
+          const updatedItem: QaHistoryItem = existing
+            ? { ...existing, followUps: [...existing.followUps, msg], updatedAt: nowIso }
+            : {
+                id: reelTid,
+                mode: 'reel',
+                question: v ? `${v.politicianName}: ${v.title}` : cleanQ,
+                verificationId: contextId,
+                answer: null,
+                followUps: [msg],
+                createdAt: nowIso,
+                updatedAt: nowIso,
+              };
+          const next = [updatedItem, ...prev.filter((x) => x.id !== reelTid)].slice(0, 40);
+          if (!isAuthenticated) persistLocalQaHistory(next);
+          return next;
+        });
       } else {
         setQaFollowUps((prev) => [...prev, msg]);
+        const tid = currentQaThreadId || currentQa?.threadId || `local-${Date.now()}`;
+        if (!currentQaThreadId) setCurrentQaThreadId(tid);
+        setQaHistory((prev) => {
+          const existing = prev.find((x) => x.id === tid);
+          const updatedItem: QaHistoryItem = existing
+            ? { ...existing, followUps: [...existing.followUps, msg], updatedAt: nowIso }
+            : {
+                id: tid,
+                mode: 'qa',
+                question: currentQa?.question || cleanQ,
+                answer: currentQa,
+                followUps: [msg],
+                createdAt: nowIso,
+                updatedAt: nowIso,
+              };
+          const next = [updatedItem, ...prev.filter((x) => x.id !== tid)].slice(0, 40);
+          if (!isAuthenticated) persistLocalQaHistory(next);
+          return next;
+        });
       }
     };
 
+    const reelItem = mode === 'reel' ? verifications[contextId] || VERIFICATIONS[contextId] : undefined;
     setPendingFollowUpQuestion(cleanQ);
     setFollowUpLoading(true);
-    sendFollowUpLive(mode, contextId, cleanQ, pageTopic, historyPayload)
+    sendFollowUpLive(mode, contextId, cleanQ, pageTopic, historyPayload, {
+      threadId: mode === 'qa' ? currentQaThreadId || currentQa?.threadId || null : null,
+      title: reelItem ? `${reelItem.politicianName}: ${reelItem.title}` : undefined,
+    })
       .then((reply) => {
         if (reply.guestTrial) {
           syncGuestTrial(reply.guestTrial);
@@ -1177,6 +1308,73 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setSearchInput(shared);
     submitUniversalInput(shared);
   }, [authLoading]);
+
+  const openHistoryThread = (item: QaHistoryItem) => {
+    setActiveModal(null);
+    if (item.mode === 'reel' && item.verificationId) {
+      const vid = item.verificationId;
+      if (item.followUps?.length) {
+        setReelFollowUps((prev) => ({ ...prev, [vid]: item.followUps }));
+      }
+      if (verifications[vid] || VERIFICATIONS[vid]) {
+        openVerification(vid, false);
+        return;
+      }
+      fetchVerificationByIdLive(vid)
+        .then((remote) => {
+          if (remote && remote.id && Array.isArray(remote.claims) && remote.claims.length > 0) {
+            setVerifications((prev) => ({ ...prev, [remote.id]: remote }));
+            openVerification(remote.id, false);
+          } else {
+            showToast('Video non più disponibile in archivio');
+          }
+        })
+        .catch(() => {
+          showToast('Impossibile riaprire questo video ora');
+        });
+      return;
+    }
+
+    if (item.answer) {
+      setCurrentQa(item.answer);
+      setCurrentQaThreadId(item.id);
+      setQaFollowUps(item.followUps || []);
+      commitNavigation({ activeTab: 'verifica', verificaView: 'qa' });
+    }
+  };
+
+  const deleteHistoryThread = async (threadId: string) => {
+    setQaHistory((prev) => {
+      const next = prev.filter((x) => x.id !== threadId);
+      if (!isAuthenticated) persistLocalQaHistory(next);
+      return next;
+    });
+    if (currentQaThreadId === threadId) {
+      setCurrentQaThreadId(null);
+    }
+    if (isAuthenticated) {
+      try {
+        await deleteQaHistoryItemLive(threadId);
+      } catch {
+        // ignore
+      }
+    }
+    showToast('Conversazione eliminata');
+  };
+
+  const clearAllHistory = async () => {
+    setQaHistory([]);
+    setCurrentQaThreadId(null);
+    persistLocalQaHistory([]);
+    if (isAuthenticated) {
+      try {
+        await clearQaHistoryLive();
+      } catch {
+        // ignore
+      }
+    }
+    showToast('Cronologia svuotata');
+  };
 
   const openPolitician = (id: string, initialTab: PoliticianDetailTab = 'voti') => {
     setPoliticianInitialTab(initialTab);
@@ -1384,6 +1582,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         handleDeepLink,
         reelFollowUps,
         qaFollowUps,
+        qaHistory,
+        qaHistoryLoading,
+        refreshQaHistory,
+        openHistoryThread,
+        deleteHistoryThread,
+        clearAllHistory,
         followUpLoading,
         pendingFollowUpQuestion,
         submitFollowUp,

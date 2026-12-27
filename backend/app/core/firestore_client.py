@@ -1,5 +1,6 @@
-from datetime import date
+from datetime import date, datetime, timezone
 from typing import Any
+import uuid
 import firebase_admin
 from firebase_admin import credentials, firestore
 from google.cloud.firestore_v1 import Client
@@ -438,3 +439,139 @@ def check_and_consume_enrich_quota(actor_key: str) -> bool:
         return _txn(db.transaction())
     except Exception:
         return True
+
+
+# --- Cronologia Domande & Conversazioni utente (`users/{uid}/qa_history/{thread_id}`) ---
+
+QA_HISTORY_MAX_TURNS = 25
+
+
+def _now_iso() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+def save_qa_history_thread(
+    uid: str,
+    question: str,
+    answer: dict[str, Any],
+    thread_id: str | None = None,
+) -> str:
+    """Salva una nuova domanda Q&A nella subcollection privata `users/{uid}/qa_history`."""
+    tid = (thread_id or uuid.uuid4().hex[:16]).strip()
+    now_iso = _now_iso()
+    clean_answer = {k: v for k, v in (answer or {}).items() if k not in ("guestTrial", "threadId")}
+    doc = {
+        "id": tid,
+        "mode": "qa",
+        "question": (question or "")[:300],
+        "answer": clean_answer,
+        "followUps": [],
+        "createdAt": now_iso,
+        "updatedAt": now_iso,
+    }
+    try:
+        db = get_db()
+        db.collection("users").document(uid).collection("qa_history").document(tid).set(doc, merge=True)
+    except Exception:
+        pass
+    return tid
+
+
+def append_qa_history_followup(
+    uid: str,
+    thread_id: str,
+    question: str,
+    reply: dict[str, Any],
+    *,
+    mode: str = "qa",
+    verification_id: str | None = None,
+    title: str | None = None,
+) -> None:
+    """Appende un turno di `Continua il discorso` a una conversazione salvata (Q&A o Reel)."""
+    tid = (thread_id or "").strip()
+    if not tid:
+        return
+    now_iso = _now_iso()
+    turn = {
+        "q": (question or "")[:400],
+        "a": str(reply.get("a") or "")[:2000],
+        "source": str(reply.get("source") or "Fonti ufficiali")[:240],
+        "sourceLinks": list(reply.get("sourceLinks") or [])[:6],
+        "createdAt": now_iso,
+    }
+    try:
+        db = get_db()
+        ref = db.collection("users").document(uid).collection("qa_history").document(tid)
+        snap = ref.get()
+        if snap.exists:
+            data = snap.to_dict() or {}
+            turns = list(data.get("followUps") or [])
+            turns.append(turn)
+            if len(turns) > QA_HISTORY_MAX_TURNS:
+                turns = turns[-QA_HISTORY_MAX_TURNS:]
+            ref.set({"followUps": turns, "updatedAt": now_iso}, merge=True)
+        else:
+            ref.set(
+                {
+                    "id": tid,
+                    "mode": "reel" if mode == "reel" else "qa",
+                    "question": (title or question or "Approfondimento")[:300],
+                    "verificationId": verification_id if mode == "reel" else None,
+                    "answer": None,
+                    "followUps": [turn],
+                    "createdAt": now_iso,
+                    "updatedAt": now_iso,
+                },
+                merge=True,
+            )
+    except Exception:
+        pass
+
+
+def list_qa_history(uid: str, limit: int = 40) -> list[dict[str, Any]]:
+    """Restituisce le ultime conversazioni dell'utente ordinate dalla più recente."""
+    try:
+        db = get_db()
+        docs = (
+            db.collection("users")
+            .document(uid)
+            .collection("qa_history")
+            .order_by("updatedAt", direction=firestore.Query.DESCENDING)
+            .limit(max(1, min(limit, 60)))
+            .stream()
+        )
+        items: list[dict[str, Any]] = []
+        for d in docs:
+            if not d.exists:
+                continue
+            item = d.to_dict() or {}
+            item.setdefault("id", d.id)
+            item.setdefault("mode", "qa")
+            item.setdefault("followUps", [])
+            items.append(item)
+        return items
+    except Exception:
+        return []
+
+
+def delete_qa_history_item(uid: str, thread_id: str) -> bool:
+    try:
+        db = get_db()
+        db.collection("users").document(uid).collection("qa_history").document(thread_id).delete()
+        return True
+    except Exception:
+        return False
+
+
+def clear_qa_history(uid: str) -> int:
+    """Elimina tutta la cronologia Q&A di un utente (usata anche nella cancellazione GDPR)."""
+    deleted = 0
+    try:
+        db = get_db()
+        col = db.collection("users").document(uid).collection("qa_history")
+        for doc in col.stream():
+            doc.reference.delete()
+            deleted += 1
+    except Exception:
+        pass
+    return deleted

@@ -15,6 +15,7 @@ import {
   WaitlistModalContent,
 } from './AuthAndFeedbackModals';
 import { LegalModalContent, UsageModalContent } from './LegalAndUsageModals';
+import { HistoryModalContent } from './HistoryModal';
 
 export const ModalsRoot: React.FC = () => {
   const {
@@ -52,6 +53,18 @@ export const ModalsRoot: React.FC = () => {
         <div className="animate-sheet bg-white rounded-t-3xl border-t border-hairline p-5 pb-7 max-h-[88%] overflow-y-auto no-scrollbar shadow-2xl">
           <div className="w-10 h-1 bg-hairline rounded-full mx-auto mb-4" />
           <UsageModalContent onClose={close} />
+        </div>
+      </div>
+    );
+  }
+
+  if (activeModal.type === 'history') {
+    return (
+      <div className="absolute inset-0 z-50 flex flex-col justify-end bg-ink/45 backdrop-blur-[1.5px]">
+        <div className="flex-1" onClick={close} />
+        <div className="animate-sheet bg-white rounded-t-3xl border-t border-hairline p-5 pb-7 max-h-[90%] overflow-y-auto no-scrollbar shadow-2xl">
+          <div className="w-10 h-1 bg-hairline rounded-full mx-auto mb-4" />
+          <HistoryModalContent onClose={close} />
         </div>
       </div>
     );

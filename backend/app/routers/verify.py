@@ -12,13 +12,18 @@ from fastapi import APIRouter, Depends, HTTPException, Request, status
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 
-from app.core.auth import CurrentUser, get_optional_user
+from app.core.auth import CurrentUser, get_current_user, get_optional_user
 from app.core.config import get_settings
 from app.core.firestore_client import (
+    append_qa_history_followup,
+    clear_qa_history,
     consume_guest_trial_credit,
     consume_verification_credit,
+    delete_qa_history_item,
     get_db,
     get_or_create_user,
+    list_qa_history,
+    save_qa_history_thread,
 )
 from app.core.guardrails import check_user_input
 from app.services.gemini_service import (
@@ -59,6 +64,8 @@ class FollowUpRequest(BaseModel):
     question: str
     page_topic: str = ""
     history: list[FollowUpTurn] = []
+    thread_id: str | None = None
+    title: str | None = None
 
 
 def normalize_url(raw_url: str) -> tuple[str, str]:
@@ -405,9 +412,12 @@ def answer_question(
     # 1. Cerca prima nel DB (Cache Semantica Auto-Alimentante su Firestore Vector Search)
     cached_answer, query_embedding = search_qa_cache(q)
     if cached_answer is not None:
+        resp_cached = {**cached_answer}
+        if user is not None:
+            resp_cached["threadId"] = save_qa_history_thread(user.uid, q, resp_cached)
         if guest_trial_info is not None:
-            return {**cached_answer, "guestTrial": guest_trial_info}
-        return cached_answer
+            resp_cached["guestTrial"] = guest_trial_info
+        return resp_cached
 
     # 2. Se non è nel DB -> chiama Gemini 3.5 + Grounding istituzionale (Eurostat + INPS Open Data inclusi)
     context = _load_official_context()
@@ -421,6 +431,8 @@ def answer_question(
                 embedding=query_embedding,
                 is_historical=bool(answer.get("isHistorical", False)),
             )
+        if user is not None:
+            answer["threadId"] = save_qa_history_thread(user.uid, q, answer)
         if guest_trial_info is not None:
             answer["guestTrial"] = guest_trial_info
         return answer
@@ -493,6 +505,19 @@ def answer_followup(
             page_topic=req.page_topic,
             history=history_dicts,
         )
+        if user is not None:
+            if req.mode == "qa" and req.thread_id:
+                append_qa_history_followup(user.uid, req.thread_id, q, out, mode="qa")
+            elif req.mode == "reel" and req.context_id:
+                append_qa_history_followup(
+                    user.uid,
+                    f"reel_{req.context_id}",
+                    q,
+                    out,
+                    mode="reel",
+                    verification_id=req.context_id,
+                    title=req.title or (req.page_topic.splitlines()[0][:140] if req.page_topic else q),
+                )
         if guest_trial_info is not None:
             out["guestTrial"] = guest_trial_info
         return out
@@ -510,3 +535,29 @@ def answer_followup(
             "source": "Eurostat • INPS • Normattiva • MEF",
             "sourceLinks": [],
         }
+
+
+@router.get("/qa-history")
+def get_user_qa_history(
+    limit: int = 40,
+    user: CurrentUser = Depends(get_current_user),
+) -> dict[str, Any]:
+    """Cronologia privata delle domande e chat Continua il discorso dell'utente loggato."""
+    return {"items": list_qa_history(user.uid, limit=limit)}
+
+
+@router.delete("/qa-history/{thread_id}")
+def remove_user_qa_history_item(
+    thread_id: str,
+    user: CurrentUser = Depends(get_current_user),
+) -> dict[str, bool]:
+    ok = delete_qa_history_item(user.uid, thread_id)
+    return {"deleted": ok}
+
+
+@router.delete("/qa-history")
+def clear_user_qa_history(
+    user: CurrentUser = Depends(get_current_user),
+) -> dict[str, Any]:
+    deleted = clear_qa_history(user.uid)
+    return {"cleared": True, "deleted": deleted}

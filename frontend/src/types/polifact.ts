@@ -352,6 +352,7 @@ export interface GuestTrialInfo {
 }
 
 export interface QaAnswer {
+  threadId?: string;
   question: string;
   badge: string;
   intro?: string;
@@ -369,6 +370,18 @@ export interface FollowUpMessage {
   a: string;
   source: string;
   sourceLinks?: SourceLink[];
+  createdAt?: string;
+}
+
+export interface QaHistoryItem {
+  id: string;
+  mode: 'qa' | 'reel';
+  question: string;
+  verificationId?: string | null;
+  answer?: QaAnswer | null;
+  followUps: FollowUpMessage[];
+  createdAt: string;
+  updatedAt: string;
 }
 
 export interface UsageSummary {

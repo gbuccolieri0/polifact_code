@@ -256,6 +256,13 @@ export const LegalModalContent: React.FC<{
                 salvate (verifiche salvate, politici seguiti, sezioni scelte).
               </li>
               <li>
+                <strong>Cronologia domande & chat:</strong> per gli utenti registrati le domande e
+                gli approfondimenti di <em>Continua il discorso</em> sono salvati privatamente nel
+                proprio account (Firestore UE) per poterli riaprire da telefono o PC; restano
+                conservati finché non li elimini singolarmente, svuoti la cronologia o cancelli
+                l’account. Per gli ospiti restano solo in locale sul browser (<code>localStorage</code>).
+              </li>
+              <li>
                 <strong>Anti-abuso e prova gratuita:</strong> codice anonimo del dispositivo e hash
                 crittografico giornaliero non reversibile (SHA-256) per prevenire abusi automatici;
                 non salviamo mai indirizzi IP in chiaro.
